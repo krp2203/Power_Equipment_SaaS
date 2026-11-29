@@ -71,7 +71,7 @@ export default function AdvertisementCarousel({
 
   return (
     <>
-      {/* Advertisement Carousel - Constrained Width with Border */}
+      {/* Advertisement Carousel - Constrained Width */}
       <div className="w-full bg-white pb-6 pt-2">
         <style>{mobileStyles}</style>
         <div className="carousel-grid w-full px-4" style={{ display: 'grid', gridTemplateColumns: '1fr 12fr 1fr', alignItems: 'center', gap: '16px' }}>
@@ -93,8 +93,8 @@ export default function AdvertisementCarousel({
               </button>
             )}
 
-            {/* Ad Container with Border */}
-            <div className="flex justify-center w-full border-2 border-gray-300 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow bg-white">
+            {/* Ad Container */}
+            <div className="flex justify-center w-full overflow-hidden bg-white">
               <button
                 onClick={() => handleThumbnailClick(currentAd)}
                 className="w-full flex justify-center focus:outline-none"
