@@ -9,11 +9,20 @@ psycopg[binary]  # SQLAlchemy started resolving the driver-less "postgresql://" 
                  # so every fresh container (web/worker) crash-looped on ModuleNotFoundError:
                  # no module named 'psycopg' immediately on boot. Installing both lets either
                  # dialect resolve successfully regardless of which one SQLAlchemy picks.
-redis>=4.5.2,<5.1.0  # kombu (celery's broker transport) only declares support up to redis 5.x;
-                     # an unpinned "redis" here drifted to 8.x and silently broke the
-                     # worker's task/control consumption entirely (connects fine, never
-                     # consumes) - this pin is load-bearing, don't drop it
-celery
+redis>=6.1.0,<7.0.0  # Must satisfy whatever floor the pinned kombu/celery below actually
+                     # declares - kombu 5.7.0 (pulled by celery 5.7.0) requires redis-py
+                     # >=6.1.0 and raises kombu.exceptions.VersionMismatch otherwise. This
+                     # pin previously capped at <5.1.0 for the OPPOSITE reason (an unpinned
+                     # redis drifted to 8.x while celery/kombu were still on an old release
+                     # expecting <=5.x, which silently broke task consumption - connects
+                     # fine, never consumes). Both pins are load-bearing together: don't
+                     # change one without re-checking the other's actual installed floor/ceiling.
+celery==5.7.0  # Previously unpinned, drifted forward to 5.7.0/kombu 5.7.0 on its own and
+               # tripped the redis cap above from the other direction - every .delay() call
+               # (marketing's Facebook posting pipeline) raised VersionMismatch immediately
+               # in the web request, before the task ever reached the broker. Pinned so a
+               # fresh container rebuild can't drift past what's actually been verified
+               # against the redis pin above.
 authlib
 python-dotenv
 gunicorn
