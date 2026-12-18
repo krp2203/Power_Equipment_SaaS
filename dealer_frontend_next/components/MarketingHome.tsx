@@ -60,7 +60,7 @@ export default function MarketingHome() {
                 super-admin tenant, logging in here is how that's reached). */}
             <div className="bg-gray-900 text-gray-300 text-sm">
                 <div className="max-w-6xl mx-auto px-4 py-3 flex justify-end">
-                    <a href="/auth/login/" className="hover:text-white transition-colors">Log In</a>
+                    <a href="/auth/login" className="hover:text-white transition-colors">Log In</a>
                 </div>
             </div>
 
@@ -76,7 +76,7 @@ export default function MarketingHome() {
                         retrofitted from something generic.
                     </p>
                     <a
-                        href="/auth/signup/"
+                        href="/auth/signup"
                         className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-bold text-lg px-8 py-4 rounded-xl transition-colors"
                     >
                         Start Your 30-Day Free Trial
@@ -132,7 +132,7 @@ export default function MarketingHome() {
                             <li>✓ No charge today - billed automatically when your trial ends</li>
                         </ul>
                         <a
-                            href="/auth/signup/"
+                            href="/auth/signup"
                             className="block bg-blue-600 hover:bg-blue-700 text-white font-bold text-lg px-8 py-4 rounded-xl transition-colors"
                         >
                             Start Your 30-Day Free Trial
