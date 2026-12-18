@@ -209,6 +209,7 @@ def search_parts():
         # "not set" and flag it instead of silently filling in $0.00.
         'dealer_cost': float(p.dealer_cost) if p.dealer_cost is not None else None,
         'stock': p.stock_on_hand or 0,
+        'image': p.image_url,
     } for p in rows]}
 
 
