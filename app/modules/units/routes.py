@@ -6,7 +6,7 @@ from app.core.constants import ALL_MANUFACTURERS
 from app.integrations.facebook import get_facebook_service
 from . import units_bp
 
-@units_bp.route('/units')
+@units_bp.route('/units', strict_slashes=False)
 @login_required
 def index():
     search = request.args.get('search', '').strip()

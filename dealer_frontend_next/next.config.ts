@@ -77,6 +77,20 @@ const nextConfig: NextConfig = {
       {
         source: '/cases/:path*',
         destination: 'http://web:5000/cases/:path*',
+      },
+      // units_bp has no url_prefix and NONE of its routes - not even its own
+      // bare index (@units_bp.route('/units'), confirmed in app/modules/units/
+      // routes.py) - have a trailing slash. trailingSlash:true above always
+      // normalizes a bare /units request to /units/ before any rewrite runs,
+      // and (confirmed by testing - an exact-match rule attempting the usual
+      // POS-style fix here did NOT work the way that pattern does for routes
+      // that WANT a trailing slash) the wildcard below hands Flask that
+      // dangling slash as-is on an empty capture. Rather than fight the
+      // rewrite engine on this one edge case, index() itself is marked
+      // strict_slashes=False so Flask just accepts both forms.
+      {
+        source: '/units/:path*',
+        destination: 'http://web:5000/units/:path*',
       }
     ];
   },
