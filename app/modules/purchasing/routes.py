@@ -208,7 +208,16 @@ def view_purchase_order(po_id):
     merch_subtotal = sum(
         (li.unit_cost or 0) * li.quantity_ordered for li in po.line_items
     )
-    return render_template('purchasing/po_detail.html', po=po, merch_subtotal=merch_subtotal)
+    # Lines still needing receiving surface first; fully-received lines sink
+    # to the bottom instead of staying interleaved - on a PO with 20+ lines
+    # that interleaving was the exact friction that made receiving tedious.
+    # sorted() is stable, so order within each group is unchanged.
+    sorted_lines = sorted(po.line_items, key=lambda li: li.quantity_received >= li.quantity_ordered)
+    has_open_part_lines = any(
+        li.line_type == 'part' and li.quantity_received < li.quantity_ordered for li in po.line_items
+    )
+    return render_template('purchasing/po_detail.html', po=po, merch_subtotal=merch_subtotal,
+                           sorted_lines=sorted_lines, has_open_part_lines=has_open_part_lines)
 
 
 @purchasing_bp.route('/pos/<int:po_id>/delete', methods=['POST'])
@@ -372,6 +381,71 @@ def _update_po_status(po):
         po.status = 'received'
 
 
+def _receive_part_qty(org, po, line, qty):
+    """Core part-receiving mechanics, shared by receive_po_line and
+    receive_all_po_lines: find or create the matching PartInventory row,
+    bump its stock, and advance the line's received count. Caller handles
+    validation, _update_po_status, commit, and flashing."""
+    part = PartInventory.query.get(line.part_inventory_id) if line.part_inventory_id else None
+    if not part and line.part_number:
+        part = PartInventory.query.filter_by(
+            organization_id=org.id, part_number=line.part_number, manufacturer=line.manufacturer
+        ).first()
+        if not part:
+            part = PartInventory(
+                organization_id=org.id,
+                part_number=line.part_number,
+                manufacturer=line.manufacturer,
+                description=line.description,
+                dealer_cost=line.unit_cost,
+                vendor_id=po.vendor_id,
+                stock_on_hand=0,
+            )
+            db.session.add(part)
+            db.session.flush()
+        line.part_inventory_id = part.id
+
+    if part:
+        part.stock_on_hand = (part.stock_on_hand or 0) + qty
+
+    line.quantity_received += qty
+
+
+@purchasing_bp.route('/pos/<int:po_id>/receive-all', methods=['POST'])
+@login_required
+def receive_all_po_lines(po_id):
+    """Receives every still-open 'part' line at its full remaining ordered
+    quantity in one go - the common case where everything that was ordered
+    actually showed up. Whole-good lines always need a serial number typed
+    in individually, so they're left alone and counted in the flash."""
+    org = g.current_org
+    po = PurchaseOrder.query.filter_by(id=po_id, organization_id=org.id).first_or_404()
+
+    received_lines = 0
+    skipped_whole_goods = 0
+    for line in po.line_items:
+        remaining = line.quantity_ordered - line.quantity_received
+        if remaining <= 0:
+            continue
+        if line.line_type != 'part':
+            skipped_whole_goods += 1
+            continue
+        _receive_part_qty(org, po, line, remaining)
+        received_lines += 1
+
+    _update_po_status(po)
+    db.session.commit()
+
+    if received_lines:
+        msg = f"Received {received_lines} line{'s' if received_lines != 1 else ''} at full ordered quantity."
+    else:
+        msg = "No part lines were still waiting to be received."
+    if skipped_whole_goods:
+        msg += f" {skipped_whole_goods} whole-good line{'s' if skipped_whole_goods != 1 else ''} skipped - enter a serial number individually for those."
+    flash(msg, "success" if received_lines else "info")
+    return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+
 @purchasing_bp.route('/pos/<int:po_id>/line/<int:line_id>/receive', methods=['POST'])
 @login_required
 def receive_po_line(po_id, line_id):
@@ -391,29 +465,7 @@ def receive_po_line(po_id, line_id):
             flash(f"Enter a quantity between 1 and {remaining}.", "danger")
             return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
 
-        part = PartInventory.query.get(line.part_inventory_id) if line.part_inventory_id else None
-        if not part and line.part_number:
-            part = PartInventory.query.filter_by(
-                organization_id=org.id, part_number=line.part_number, manufacturer=line.manufacturer
-            ).first()
-            if not part:
-                part = PartInventory(
-                    organization_id=org.id,
-                    part_number=line.part_number,
-                    manufacturer=line.manufacturer,
-                    description=line.description,
-                    dealer_cost=line.unit_cost,
-                    vendor_id=po.vendor_id,
-                    stock_on_hand=0,
-                )
-                db.session.add(part)
-                db.session.flush()
-            line.part_inventory_id = part.id
-
-        if part:
-            part.stock_on_hand = (part.stock_on_hand or 0) + qty
-
-        line.quantity_received += qty
+        _receive_part_qty(org, po, line, qty)
         _update_po_status(po)
         db.session.commit()
         flash(f"Received {qty} of {line.part_number or line.description}.", "success")
