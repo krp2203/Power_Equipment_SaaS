@@ -118,7 +118,7 @@
     {% endif %}
 
     <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top d-print-none">
         <div class="container-fluid">
             <span class="navbar-brand mb-0 h1 d-flex align-items-center">
                 {% if g.current_org and g.current_org.theme_config and g.current_org.theme_config.get('logo_url') %}
@@ -270,7 +270,7 @@
         {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
         {% for category, message in messages %}
-        <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm" role="alert">
+        <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm d-print-none" role="alert">
             <i
                 class="bi {% if category == 'success' %}bi-check-circle{% elif category == 'danger' %}bi-exclamation-octagon{% elif category == 'warning' %}bi-exclamation-triangle{% else %}bi-info-circle{% endif %} me-2"></i>
             {{ message }}

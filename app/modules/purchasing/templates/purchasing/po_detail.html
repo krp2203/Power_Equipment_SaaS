@@ -13,12 +13,39 @@
                 {% elif po.status == 'received' %}<span class="badge bg-success ms-2">Received</span>{% endif %}
             </p>
         </div>
-        {% if po.status == 'draft' %}
-        <form action="{{ url_for('purchasing.mark_ordered', po_id=po.id) }}" method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-            <button type="submit" class="btn btn-success">Mark as Ordered</button>
-        </form>
-        {% endif %}
+        <div class="d-flex gap-2 d-print-none">
+            <button type="button" class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#emailPoModal"><i class="bi bi-envelope me-1"></i>Email</button>
+            {% if po.status == 'draft' %}
+            <form action="{{ url_for('purchasing.mark_ordered', po_id=po.id) }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn btn-success">Mark as Ordered</button>
+            </form>
+            <form action="{{ url_for('purchasing.delete_purchase_order', po_id=po.id) }}" method="POST" onsubmit="return confirm('Delete this entire draft PO and all its line items? This can\'t be undone.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn btn-outline-danger">Delete Draft</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="modal fade" id="emailPoModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form method="POST" action="{{ url_for('purchasing.email_purchase_order', po_id=po.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <div class="modal-header"><h5 class="modal-title">Email PO #{{ po.po_number }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body">
+                        <label class="form-label">Send To</label>
+                        <input type="email" name="recipient_email" class="form-control" value="{{ po.vendor.email or '' }}" placeholder="vendor@example.com" required>
+                        {% if not po.vendor.email %}
+                        <div class="form-text text-warning">No email on file for this vendor &mdash; enter one above.</div>
+                        {% endif %}
+                    </div>
+                    <div class="modal-footer"><button type="submit" class="btn btn-primary"><i class="bi bi-envelope me-1"></i>Send</button></div>
+                </form>
+            </div>
+        </div>
     </div>
 
 
@@ -27,7 +54,7 @@
         <div class="card-body p-0">
             <table class="table mb-0">
                 <thead class="table-light">
-                    <tr><th>Type</th><th>Part / Description</th><th class="text-center">Ordered</th><th class="text-center">Received</th><th class="text-end">Unit Cost</th><th class="text-end">Actions</th></tr>
+                    <tr><th>Type</th><th>Part / Description</th><th class="text-center">Ordered</th><th class="text-center">Received</th><th class="text-end">Unit Cost</th><th class="text-end d-print-none">Actions</th></tr>
                 </thead>
                 <tbody>
                     {% for line in po.line_items %}
@@ -43,8 +70,9 @@
                         <td class="text-center">{{ line.quantity_ordered }}</td>
                         <td class="text-center">{{ line.quantity_received }}</td>
                         <td class="text-end">
+                            <span class="d-none d-print-inline">{{ '$%.2f'|format(line.unit_cost) if line.unit_cost is not none else '-' }}</span>
                             {% if po.status != 'received' %}
-                            <form method="POST" action="{{ url_for('purchasing.update_po_line_cost', po_id=po.id, line_id=line.id) }}" class="d-flex justify-content-end align-items-center">
+                            <form method="POST" action="{{ url_for('purchasing.update_po_line_cost', po_id=po.id, line_id=line.id) }}" class="d-flex justify-content-end align-items-center d-print-none">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                                 <div class="input-group input-group-sm" style="width:130px;">
                                     <span class="input-group-text">$</span>
@@ -54,10 +82,10 @@
                                 </div>
                             </form>
                             {% else %}
-                            {{ '$%.2f'|format(line.unit_cost) if line.unit_cost is not none else '-' }}
+                            <span class="d-print-none">{{ '$%.2f'|format(line.unit_cost) if line.unit_cost is not none else '-' }}</span>
                             {% endif %}
                         </td>
-                        <td class="text-end">
+                        <td class="text-end d-print-none">
                             {% if line.quantity_received < line.quantity_ordered and po.status in ('ordered', 'partially_received') %}
                             <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#receiveModal{{ line.id }}">Receive</button>
                             {% endif %}
@@ -102,7 +130,8 @@
     <div class="card shadow-sm mb-4" style="max-width:400px;">
         <div class="card-body">
             <div class="mb-2 d-flex justify-content-between"><span>Merchandise Subtotal</span><span>${{ '%.2f'|format(merch_subtotal) }}</span></div>
-            <form method="POST" action="{{ url_for('purchasing.update_po_shipping', po_id=po.id) }}" class="mb-2 d-flex justify-content-between align-items-center">
+            <div class="mb-2 d-none d-print-flex justify-content-between"><span>Shipping / Freight</span><span>${{ '%.2f'|format(po.shipping_cost) if po.shipping_cost is not none else '0.00' }}</span></div>
+            <form method="POST" action="{{ url_for('purchasing.update_po_shipping', po_id=po.id) }}" class="mb-2 d-flex justify-content-between align-items-center d-print-none">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                 <label class="mb-0">Shipping / Freight</label>
                 <div class="input-group input-group-sm" style="width:150px;">
@@ -119,7 +148,7 @@
     </div>
 
     {% if po.status in ('draft', 'ordered') %}
-    <div class="card shadow-sm">
+    <div class="card shadow-sm d-print-none">
         <div class="card-header">Add Line Item</div>
         <div class="card-body">
             <form method="POST" action="{{ url_for('purchasing.add_po_line', po_id=po.id) }}" id="addLineForm">

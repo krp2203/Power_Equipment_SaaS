@@ -610,6 +610,144 @@ If you weren't expecting this, you can safely ignore this email.
         return False
 
 
+def send_purchase_order_email(po, recipient_email, org):
+    """
+    Emails a formatted copy of a purchase order to a vendor (or anyone else
+    the dealer wants to send it to) - same shape as send_invoice_email below,
+    adapted for PO fields (vendor instead of customer, Ordered qty instead
+    of line quantity, no tax/payment-options section).
+
+    Args:
+        po: PurchaseOrder instance (with line_items loaded)
+        recipient_email (str): Where to send it
+        org: Organization instance (for branding)
+    """
+    try:
+        theme = org.theme_config or {}
+        base_url = f"https://{org.slug}.bentcrankshaft.com" if org.slug else ""
+        logo_url = theme.get('logo_url')
+        if logo_url and logo_url.startswith('/'):
+            logo_full_url = base_url + logo_url
+        else:
+            logo_full_url = logo_url
+
+        base_sender = current_app.config.get('MAIL_SENDER', 'noreply@mail.bentcrankshaft.com')
+        dealer_reply_to = theme.get('contact_email') or base_sender
+
+        status_label = {
+            'draft': 'DRAFT', 'ordered': 'ORDERED',
+            'partially_received': 'PARTIALLY RECEIVED', 'received': 'RECEIVED',
+        }.get(po.status, po.status.upper())
+        status_color = {
+            'draft': '#6b7280', 'ordered': '#2563eb',
+            'partially_received': '#d97706', 'received': '#16a34a',
+        }.get(po.status, '#6b7280')
+
+        merch_subtotal = sum((li.unit_cost or 0) * li.quantity_ordered for li in po.line_items)
+        total = merch_subtotal + (po.shipping_cost or 0)
+
+        def _line_label(li):
+            return f"{li.part_number} - {li.description}" if li.part_number else (li.description or '-')
+
+        line_rows_html = ''.join(
+            f"""<tr>
+                <td style="padding:8px;border-bottom:1px solid #e5e7eb;">{_line_label(li)}</td>
+                <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{li.quantity_ordered}</td>
+                <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{'$%.2f' % li.unit_cost if li.unit_cost is not None else '-'}</td>
+                <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{'$%.2f' % ((li.unit_cost or 0) * li.quantity_ordered)}</td>
+            </tr>"""
+            for li in po.line_items
+        )
+        line_rows_text = '\n'.join(
+            f"  {li.quantity_ordered}x {_line_label(li)} @ "
+            f"{'$%.2f' % li.unit_cost if li.unit_cost is not None else 'N/A'} = "
+            f"${(li.unit_cost or 0) * li.quantity_ordered:.2f}"
+            for li in po.line_items
+        )
+
+        subject = f"Purchase Order #{po.po_number} from {org.name}"
+
+        html_body = f"""
+        <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 650px; margin: 0 auto; padding: 20px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px;">
+                        <div>
+                            {f'<img src="{logo_full_url}" style="max-height:50px;"><br>' if logo_full_url else ''}
+                            <strong style="font-size:18px;">{org.name}</strong>
+                        </div>
+                        <div style="text-align:right;">
+                            <h2 style="margin:0;">PURCHASE ORDER</h2>
+                            <div style="color:#666;">#{po.po_number}</div>
+                            <div style="color:#666;">{po.created_at.strftime('%B %d, %Y')}</div>
+                            <span style="display:inline-block;margin-top:6px;padding:2px 10px;border-radius:4px;background:{status_color};color:#fff;font-size:12px;font-weight:bold;">{status_label}</span>
+                        </div>
+                    </div>
+
+                    <p>Vendor: <strong>{po.vendor.name}</strong></p>
+
+                    <table style="width:100%; border-collapse:collapse; margin:20px 0;">
+                        <thead>
+                            <tr style="background:#f9fafb;">
+                                <th style="padding:8px;text-align:left;border-bottom:2px solid #e5e7eb;">Part / Description</th>
+                                <th style="padding:8px;text-align:right;border-bottom:2px solid #e5e7eb;">Ordered</th>
+                                <th style="padding:8px;text-align:right;border-bottom:2px solid #e5e7eb;">Unit Cost</th>
+                                <th style="padding:8px;text-align:right;border-bottom:2px solid #e5e7eb;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {line_rows_html}
+                        </tbody>
+                    </table>
+
+                    <div style="text-align:right; margin-bottom:20px;">
+                        <div>Merchandise Subtotal: ${merch_subtotal:.2f}</div>
+                        <div>Shipping / Freight: ${(po.shipping_cost or 0):.2f}</div>
+                        <div style="font-size:18px; font-weight:bold; margin-top:6px;">Total: ${total:.2f}</div>
+                    </div>
+
+                    <hr style="margin: 30px 0; border: none; border-top: 1px solid #ddd;">
+                    <p style="color: #666; font-size: 12px;">
+                        This is an automated email from {org.name}. Please contact us directly with any questions.
+                    </p>
+                </div>
+            </body>
+        </html>
+        """
+
+        text_body = f"""
+Purchase Order #{po.po_number} from {org.name}
+{po.created_at.strftime('%B %d, %Y')} - {status_label}
+
+Vendor: {po.vendor.name}
+
+Items:
+{line_rows_text}
+
+Merchandise Subtotal: ${merch_subtotal:.2f}
+Shipping / Freight: ${(po.shipping_cost or 0):.2f}
+Total: ${total:.2f}
+
+This is an automated email from {org.name}.
+        """
+
+        msg = Message(
+            subject=subject,
+            recipients=[recipient_email],
+            html=html_body,
+            body=text_body,
+            sender=(org.name, base_sender),
+            reply_to=dealer_reply_to,
+        )
+        mail.send(msg)
+        print(f"✅ PO #{po.po_number} emailed to {recipient_email} (reply-to: {dealer_reply_to})")
+        return True
+
+    except Exception as e:
+        print(f"❌ Failed to email PO #{po.po_number} to {recipient_email}: {str(e)}")
+        return False
+
+
 def send_test_email(recipient_email):
     """
     Send a simple test email to verify mail configuration.
