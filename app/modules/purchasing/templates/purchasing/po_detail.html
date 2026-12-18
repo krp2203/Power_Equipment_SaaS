@@ -50,15 +50,29 @@
 
 
     <div class="card shadow-sm mb-4">
-        <div class="card-header">Line Items</div>
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Line Items</span>
+            {% if po.status in ('ordered', 'partially_received') and has_open_part_lines %}
+            <form method="POST" action="{{ url_for('purchasing.receive_all_po_lines', po_id=po.id) }}" class="d-print-none" onsubmit="return confirm('Receive every still-open part line at its full ordered quantity? Whole-good lines still need a serial number entered individually.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-check2-all me-1"></i>Receive All at Ordered Qty</button>
+            </form>
+            {% endif %}
+        </div>
         <div class="card-body p-0">
             <table class="table mb-0">
                 <thead class="table-light">
                     <tr><th>Type</th><th>Part / Description</th><th class="text-center">Ordered</th><th class="text-center">Received</th><th class="text-end">Unit Cost</th><th class="text-end d-print-none">Actions</th></tr>
                 </thead>
                 <tbody>
-                    {% for line in po.line_items %}
-                    <tr>
+                    {% set ns = namespace(divider_shown=false) %}
+                    {% for line in sorted_lines %}
+                    {% set fully_received = line.quantity_received >= line.quantity_ordered %}
+                    {% if fully_received and not ns.divider_shown %}
+                    {% set ns.divider_shown = true %}
+                    <tr class="d-print-none"><td colspan="6" class="table-light text-muted small py-1">Received</td></tr>
+                    {% endif %}
+                    <tr class="{{ 'text-muted' if fully_received else '' }}">
                         <td><span class="badge {% if line.line_type == 'whole_good' %}bg-primary{% else %}bg-secondary{% endif %}">{{ 'Whole Good' if line.line_type == 'whole_good' else 'Part' }}</span></td>
                         <td>
                             {% if line.part_number %}<span class="font-monospace">{{ line.part_number }}</span> - {% endif %}
@@ -86,8 +100,24 @@
                             {% endif %}
                         </td>
                         <td class="text-end d-print-none">
-                            {% if line.quantity_received < line.quantity_ordered and po.status in ('ordered', 'partially_received') %}
-                            <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#receiveModal{{ line.id }}">Receive</button>
+                            {% if fully_received %}
+                            <span class="small text-success"><i class="bi bi-check-circle-fill me-1"></i>Received</span>
+                            {% elif po.status in ('ordered', 'partially_received') %}
+                                {% if line.line_type == 'part' %}
+                                <form method="POST" action="{{ url_for('purchasing.receive_po_line', po_id=po.id, line_id=line.id) }}" class="d-flex justify-content-end align-items-center gap-1">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                                    <span class="small text-muted">of {{ line.quantity_ordered }}</span>
+                                    <input type="number" name="quantity_received" class="form-control form-control-sm" style="width:70px;"
+                                           min="1" max="{{ line.quantity_ordered - line.quantity_received }}" value="{{ line.quantity_ordered - line.quantity_received }}">
+                                    <button type="submit" class="btn btn-sm btn-success">Save</button>
+                                </form>
+                                {% else %}
+                                <form method="POST" action="{{ url_for('purchasing.receive_po_line', po_id=po.id, line_id=line.id) }}" class="d-flex justify-content-end align-items-center gap-1">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                                    <input type="text" name="serial_number" class="form-control form-control-sm" style="width:120px;" placeholder="Serial #" required>
+                                    <button type="submit" class="btn btn-sm btn-success">Save</button>
+                                </form>
+                                {% endif %}
                             {% endif %}
                             {% if line.quantity_received == 0 and po.status == 'draft' %}
                             <form action="{{ url_for('purchasing.delete_po_line', po_id=po.id, line_id=line.id) }}" method="POST" class="d-inline" onsubmit="return confirm('Remove this line?');">
@@ -97,28 +127,6 @@
                             {% endif %}
                         </td>
                     </tr>
-
-                    <!-- Receive modal -->
-                    <div class="modal fade" id="receiveModal{{ line.id }}" tabindex="-1">
-                        <div class="modal-dialog">
-                            <div class="modal-content">
-                                <form method="POST" action="{{ url_for('purchasing.receive_po_line', po_id=po.id, line_id=line.id) }}">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                    <div class="modal-header"><h5 class="modal-title">Receive: {{ line.description or line.part_number }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                                    <div class="modal-body">
-                                        {% if line.line_type == 'part' %}
-                                        <label class="form-label">Quantity Received (up to {{ line.quantity_ordered - line.quantity_received }})</label>
-                                        <input type="number" name="quantity_received" class="form-control" min="1" max="{{ line.quantity_ordered - line.quantity_received }}" value="{{ line.quantity_ordered - line.quantity_received }}" required>
-                                        {% else %}
-                                        <label class="form-label">Serial Number</label>
-                                        <input type="text" name="serial_number" class="form-control" required>
-                                        {% endif %}
-                                    </div>
-                                    <div class="modal-footer"><button type="submit" class="btn btn-success">Confirm Received</button></div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
                     {% else %}
                     <tr><td colspan="6" class="text-center text-muted py-4">No line items yet.</td></tr>
                     {% endfor %}
