@@ -64,6 +64,24 @@
                         <div class="form-text mb-3 text-muted">This will be your website address.</div>
 
                         <div class="form-floating mb-3">
+                            {{ form.custom_domain(class="form-control " + ("is-invalid" if form.custom_domain.errors else ""),
+                            placeholder="e.g. bobsmowers.com") }}
+                            {{ form.custom_domain.label }}
+                            {% if form.custom_domain.errors %}
+                            <div class="invalid-feedback">
+                                {% for error in form.custom_domain.errors %}
+                                {{ error }}
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                        <div class="form-text mb-3 text-muted">
+                            Already own a domain (e.g. from GoDaddy)? Let us know and we'll walk you through
+                            pointing it at your new site once your trial converts - your
+                            <code>.bentcrankshaft.com</code> address above works either way in the meantime.
+                        </div>
+
+                        <div class="form-floating mb-3">
                             {{ form.address(class="form-control " + ("is-invalid" if form.address.errors else ""),
                             placeholder="123 Main St") }}
                             {{ form.address.label }}
