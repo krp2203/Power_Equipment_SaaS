@@ -159,17 +159,24 @@
                         <h5 class="text-secondary mb-3">Your Plan</h5>
                         <div class="card mb-4 border-primary">
                             <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div>
-                                        <h6 class="mb-0">10-Day Free Trial</h6>
-                                        <small class="text-muted">Full access, no card required. $49/mo after your trial &mdash; start it whenever you're ready from your dashboard.</small>
-                                    </div>
+                                <h6 class="mb-1">30-Day Free Trial</h6>
+                                <p class="small text-muted mb-3">
+                                    Full access for 30 days. We'll save your card now but won't charge
+                                    anything today - the $199 setup fee and first month (${{ "%.2f"|format(4900/100) }})
+                                    are billed automatically when your trial ends, then ${{ "%.2f"|format(4900/100) }}/mo
+                                    after that. Nothing to come back and enter later.
+                                </p>
+
+                                <div id="square-error-alert" class="alert alert-danger d-none">
+                                    Unable to load secure payment fields. Please check your connection and try again.
                                 </div>
+                                <input type="hidden" name="card_nonce" id="card_nonce" value="" />
+                                <div id="card-container" class="mb-2"></div>
                             </div>
                         </div>
 
                         <div class="d-grid">
-                            <button type="submit" class="btn btn-primary btn-lg">{{ form.submit.label.text }}</button>
+                            <button type="submit" id="card-button" class="btn btn-primary btn-lg">{{ form.submit.label.text }}</button>
                         </div>
 
                         <div class="text-center mt-3">
@@ -181,4 +188,75 @@
         </div>
     </div>
 </div>
+
+<script type="text/javascript">
+(function () {
+    // Tokenizes the card client-side before the normal form POST, same
+    // pattern as app/templates/billing/_start_plan_form.html's "Start My
+    // Plan" flow - the only difference is this submits alongside the rest
+    // of the signup form instead of its own separate one.
+    const squareEnv = "{{ SQUARE_ENVIRONMENT|default('sandbox') }}";
+    const scriptUrl = squareEnv === 'production'
+        ? "https://web.squarecdn.com/v1/square.js"
+        : "https://sandbox.web.squarecdn.com/v1/square.js";
+    const appId = "{{ SQUARE_APP_ID|default('') }}";
+    const locationId = "{{ SQUARE_LOCATION_ID|default('') }}";
+
+    function handleError() {
+        const alertBox = document.getElementById('square-error-alert');
+        const submitBtn = document.getElementById('card-button');
+        if (alertBox) alertBox.classList.remove('d-none');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = "Payment System Unavailable";
+        }
+    }
+
+    async function initSquare() {
+        if (!window.Square) { handleError(); return; }
+        try {
+            const payments = window.Square.payments(appId, locationId);
+            const card = await payments.card();
+            await card.attach('#card-container');
+
+            const form = document.getElementById('signup-form');
+            const originalLabel = document.getElementById('card-button').innerHTML;
+            form.addEventListener('submit', async (event) => {
+                // Only intercept once - after tokenizing and setting
+                // card_nonce, the resubmit should go through normally.
+                if (document.getElementById('card_nonce').value) return;
+                event.preventDefault();
+                const btn = document.getElementById('card-button');
+                btn.disabled = true;
+                btn.innerHTML = "Processing...";
+                try {
+                    const result = await card.tokenize();
+                    if (result.status === 'OK') {
+                        document.getElementById('card_nonce').value = result.token;
+                        form.submit();
+                    } else {
+                        alert('Payment failed: ' + (result.errors && result.errors[0] ? result.errors[0].message : 'Unknown error'));
+                        btn.disabled = false;
+                        btn.innerHTML = originalLabel;
+                    }
+                } catch (e) {
+                    console.error(e);
+                    alert('Payment processing error');
+                    btn.disabled = false;
+                    btn.innerHTML = originalLabel;
+                }
+            });
+        } catch (e) {
+            console.error("Square Initialization Error:", e);
+            handleError();
+        }
+    }
+
+    const script = document.createElement('script');
+    script.src = scriptUrl;
+    script.onload = initSquare;
+    script.onerror = handleError;
+    document.head.appendChild(script);
+})();
+</script>
 {% endblock %}

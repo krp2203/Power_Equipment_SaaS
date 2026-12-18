@@ -1,3 +1,4 @@
+import os
 from flask import render_template, redirect, url_for, flash, request, session, g, abort
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -318,16 +319,31 @@ def signup():
         return redirect(url_for('marketing.dashboard'))
 
     form = SignupForm()
+    square_kwargs = dict(
+        SQUARE_ENVIRONMENT=os.environ.get('SQUARE_ENVIRONMENT', 'sandbox'),
+        SQUARE_APP_ID=os.environ.get('SQUARE_APP_ID'),
+        SQUARE_LOCATION_ID=os.environ.get('SQUARE_LOCATION_ID'),
+    )
 
     if form.validate_on_submit():
+        card_nonce = request.form.get('card_nonce', '').strip()
+        if not card_nonce:
+            flash('Please enter your card information to start your trial.', 'danger')
+            return render_template('auth/signup.html', form=form, **square_kwargs)
+
         try:
-            # No payment is collected at signup. Every new org starts on a
-            # free trial; the setup fee + first month is only charged later
-            # when the dealer or a staff member explicitly starts the plan
-            # (see billing.start_plan), using a card entered at that time.
+            # Card is collected up front and stored, but nothing is charged
+            # today - start_trial_with_card schedules a real Square
+            # subscription to bill automatically once the trial ends (see
+            # that function + app/tasks/billing.py for the one-time setup
+            # fee, which rides along separately since a subscription object
+            # can't carry a one-time charge).
             from app.core.models import Organization, User
+            from app.core.billing_service import start_trial_with_card, ActivationError
             from werkzeug.security import generate_password_hash
             from datetime import datetime, timedelta
+
+            trial_ends_at = datetime.utcnow() + timedelta(days=30)
 
             org = Organization(
                 name=form.org_name.data,
@@ -335,12 +351,12 @@ def signup():
                 custom_domain=form.custom_domain.data.lower() if form.custom_domain.data else None,
                 modules={'facebook': False, 'ari': False},
                 subscription_status='trial',
-                trial_ends_at=datetime.utcnow() + timedelta(days=10),
+                trial_ends_at=trial_ends_at,
                 plan_type='base'
             )
             db.session.add(org)
             db.session.flush() # Get ID
-            
+
             # 5. Create User
             user = User(
                 organization_id=org.id,
@@ -353,7 +369,19 @@ def signup():
                 password_reset_required=False
             )
             db.session.add(user)
-            db.session.commit()
+            db.session.flush()
+
+            # Billing setup commits org + user + billing fields together on
+            # success; raises (nothing committed yet) on failure, so a
+            # declined/invalid card never leaves behind an orphaned org that
+            # would block the dealer from retrying with the same subdomain.
+            start_trial_with_card(
+                org,
+                card_nonce=card_nonce,
+                contact_email=form.email.data,
+                contact_name=f"{form.first_name.data} {form.last_name.data}".strip() or org.name,
+                trial_end_date=trial_ends_at,
+            )
 
             # 6. Send Welcome Email
             try:
@@ -382,9 +410,13 @@ def signup():
             # 8. Login
             login_user(user)
             session['organization_id'] = org.id
-            flash('Account created successfully! Welcome to your new dashboard.', 'success')
+            flash("Account created! Your 30-day free trial has started - we'll bill your card on file automatically once it ends.", 'success')
             return redirect(url_for('marketing.dashboard'))
-            
+
+        except ActivationError as e:
+            db.session.rollback()
+            flash(str(e), 'danger')
+            return render_template('auth/signup.html', form=form, **square_kwargs)
         except Exception as e:
             db.session.rollback()
             print(f"Signup Error: {e}")
@@ -393,4 +425,4 @@ def signup():
     if form.errors:
         print(f"DEBUG: Form validation failed: {form.errors}")
 
-    return render_template('auth/signup.html', form=form)
+    return render_template('auth/signup.html', form=form, **square_kwargs)

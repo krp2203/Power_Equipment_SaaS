@@ -33,6 +33,10 @@ celery.conf.update(
             'task': 'app.tasks.monitoring.check_cert_expiry',
             'schedule': crontab(hour=9, minute=0),  # Once daily
         },
+        'charge-expired-trial-setup-fees': {
+            'task': 'app.tasks.billing.charge_expired_trial_setup_fees',
+            'schedule': crontab(hour=9, minute=15),  # Once daily
+        },
     },
 )
 

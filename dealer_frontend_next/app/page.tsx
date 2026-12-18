@@ -4,11 +4,24 @@ import BrandCarousel from '@/components/BrandCarousel';
 import AdvertisementCarousel from '@/components/AdvertisementCarousel';
 import FeaturedInventory from '@/components/FeaturedInventory';
 import FinancingBar from '@/components/FinancingBar';
+import MarketingHome from '@/components/MarketingHome';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const config = await getDealerConfig();
+
+  // bentcrankshaft.com itself (the Master org, slug 'demo') is the fallback
+  // tenant for the bare root domain, reserved subdomains, and unmapped
+  // hosts (see app/__init__.py's load_tenant_context/g.is_main_domain on
+  // the Flask side) - it was never a real dealer, so it gets the actual
+  // SaaS marketing/trial-signup page instead of the normal dealer
+  // homepage below. Never true for any real dealer's own subdomain or
+  // custom domain.
+  if (config.slug === 'demo') {
+    return <MarketingHome />;
+  }
+
   const primaryColor = config.theme.primaryColor || '#2563EB';
 
   // Fetch advertisements from API
