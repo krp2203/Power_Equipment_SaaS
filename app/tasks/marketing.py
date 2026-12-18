@@ -184,6 +184,12 @@ def process_scheduled_posts():
                 message = f"{media.title}"
                 if media.description:
                     message += f"\n\n{media.description}"
+                # Same gap as media()'s immediate-post branch (fixed in
+                # 6036533) existed here too: a photo post has no separate
+                # "link" field, so the URL only becomes clickable (with a
+                # preview card) when it's actually in the caption text.
+                if media.link_url:
+                    message += f"\n\n🔗 {make_absolute_url(media.link_url, org.slug)}"
 
                 # Post to Facebook if enabled
                 queued_social = False
