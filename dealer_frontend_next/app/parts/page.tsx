@@ -177,7 +177,7 @@ export default function PartsPage() {
                                                 <img
                                                     src={part.image}
                                                     alt={part.part_number}
-                                                    className="absolute inset-0 w-full h-full object-cover"
+                                                    className="absolute inset-0 w-full h-full object-contain"
                                                 />
                                             ) : (
                                                 <div className="flex items-center justify-center h-full text-gray-300">
