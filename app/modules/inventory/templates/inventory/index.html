@@ -3,6 +3,10 @@
 {% block title %}Inventory{% endblock %}
 
 {% block content %}
+<style>
+    .image-dropzone { border-style: dashed !important; cursor: pointer; transition: background-color .15s, border-color .15s; }
+    .image-dropzone:hover, .image-dropzone:focus { background-color: #f8f9fa; outline: none; }
+</style>
 <div class="container-fluid">
     <div class="row mb-4 align-items-center">
         <div class="col-md-8">
@@ -139,7 +143,7 @@
                                     <td class="pe-4 text-end">
                                         <div class="btn-group">
                                             <button type="button" class="btn btn-sm btn-outline-primary"
-                                                onclick='editPart({{ part.id }}, {{ part.part_number|tojson|safe }}, {{ (part.manufacturer or "")|tojson|safe }}, {{ (part.description or "")|tojson|safe }}, {{ part.stock_on_hand }}, {{ (part.bin_location or "")|tojson|safe }}, {{ part.display_on_web|tojson }}, {{ part.dealer_cost if part.dealer_cost is not none else "null" }}, {{ part.retail_price if part.retail_price is not none else "null" }})'
+                                                onclick='editPart({{ part.id }}, {{ part.part_number|tojson|safe }}, {{ (part.manufacturer or "")|tojson|safe }}, {{ (part.description or "")|tojson|safe }}, {{ part.stock_on_hand }}, {{ (part.bin_location or "")|tojson|safe }}, {{ part.display_on_web|tojson }}, {{ part.dealer_cost if part.dealer_cost is not none else "null" }}, {{ part.retail_price if part.retail_price is not none else "null" }}, {{ (part.image_url or "")|tojson|safe }})'
                                                 title="Edit Part">
                                                 <i class="bi bi-pencil"></i>
                                             </button>
@@ -209,7 +213,11 @@
                     {{ form.hidden_tag() }}
                     <div class="mb-3">
                         <label class="form-label">Part Image</label>
-                        {{ form.image(class="form-control") }}
+                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="addImageDropzone" tabindex="0">
+                            <div class="image-dropzone-preview"></div>
+                            <div class="image-dropzone-hint small text-muted">Drag &amp; drop, paste, or click to choose an image</div>
+                            {{ form.image(class="form-control d-none") }}
+                        </div>
                         <div class="form-text">Optional. JPG, PNG or JPEG.</div>
                     </div>
                     <div class="mb-3">
@@ -273,7 +281,11 @@
                     {{ form.hidden_tag() }}
                     <div class="mb-3">
                         <label class="form-label">Update Image</label>
-                        {{ form.image(class="form-control") }}
+                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="editImageDropzone" tabindex="0">
+                            <div class="image-dropzone-preview"></div>
+                            <div class="image-dropzone-hint small text-muted">Drag &amp; drop, paste, or click to replace</div>
+                            {{ form.image(class="form-control d-none") }}
+                        </div>
                         <div class="form-text">Leave blank to keep current image.</div>
                     </div>
                     <div class="mb-3">
@@ -347,7 +359,7 @@
 </div>
 
 <script>
-    function editPart(id, partNumber, manufacturer, description, stock, bin, displayOnWeb, dealerCost, retailPrice) {
+    function editPart(id, partNumber, manufacturer, description, stock, bin, displayOnWeb, dealerCost, retailPrice, imageUrl) {
         const modal = new bootstrap.Modal(document.getElementById('editPartModal'));
         document.getElementById('editPartForm').action = "/admin/inventory/parts/edit/" + id;
         document.getElementById('edit_part_number').value = partNumber;
@@ -358,6 +370,14 @@
         document.getElementById('edit_dealer_cost').value = dealerCost === null ? '' : dealerCost;
         document.getElementById('edit_retail_price').value = retailPrice === null ? '' : retailPrice;
         document.getElementById('edit_display_on_web').checked = !!displayOnWeb;
+        // Each open starts clean - no leftover file picked for a previously
+        // edited part, and the preview shows this part's current image (if
+        // any) rather than whatever was last dropped/pasted into the modal.
+        resetImageDropzone(
+            document.getElementById('editImageDropzone'),
+            imageUrl ? '<img src="' + imageUrl + '" style="max-height:80px;max-width:100%;" class="rounded border">' : '',
+            imageUrl ? 'Current image shown - drag & drop, paste, or click to replace' : 'Drag & drop, paste, or click to choose an image'
+        );
         modal.show();
     }
 
@@ -388,5 +408,77 @@
         // Simple full screen image preview or just open in new tab for now
         window.open(url, '_blank');
     }
+
+    // Lets a part's image be dropped, pasted (Ctrl/Cmd+V from the clipboard),
+    // or picked the normal way - the file input inside each zone stays the
+    // actual field that gets submitted; this just gives it a bigger drop
+    // target and feeds it from paste, which file inputs can't do on their own.
+    function resetImageDropzone(zone, previewHtml, hintText) {
+        const input = zone.querySelector('input[type=file]');
+        input.value = '';
+        zone.querySelector('.image-dropzone-preview').innerHTML = previewHtml;
+        zone.querySelector('.image-dropzone-hint').textContent = hintText;
+    }
+
+    function wireImageDropZone(zone) {
+        const input = zone.querySelector('input[type=file]');
+        const preview = zone.querySelector('.image-dropzone-preview');
+        const hint = zone.querySelector('.image-dropzone-hint');
+
+        function showPreview(file) {
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                preview.innerHTML = '<img src="' + e.target.result + '" style="max-height:80px;max-width:100%;" class="rounded border">';
+            };
+            reader.readAsDataURL(file);
+            hint.textContent = file.name;
+        }
+
+        function setFiles(fileList) {
+            if (!fileList || !fileList.length) return;
+            input.files = fileList;
+            showPreview(fileList[0]);
+        }
+
+        zone.addEventListener('click', function (e) {
+            if (e.target !== input) input.click();
+        });
+        input.addEventListener('change', function () {
+            if (input.files[0]) showPreview(input.files[0]);
+        });
+
+        ['dragenter', 'dragover'].forEach(function (evt) {
+            zone.addEventListener(evt, function (e) {
+                e.preventDefault(); e.stopPropagation();
+                zone.classList.add('border-primary');
+            });
+        });
+        ['dragleave', 'drop'].forEach(function (evt) {
+            zone.addEventListener(evt, function (e) {
+                e.preventDefault(); e.stopPropagation();
+                zone.classList.remove('border-primary');
+            });
+        });
+        zone.addEventListener('drop', function (e) {
+            setFiles(e.dataTransfer.files);
+        });
+
+        zone.addEventListener('paste', function (e) {
+            const items = (e.clipboardData || window.clipboardData).items;
+            for (const item of items) {
+                if (item.kind === 'file' && item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    setFiles(dt.files);
+                    e.preventDefault();
+                    break;
+                }
+            }
+        });
+    }
+
+    document.querySelectorAll('.image-dropzone').forEach(wireImageDropZone);
 </script>
 {% endblock %}
