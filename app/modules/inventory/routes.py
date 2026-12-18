@@ -21,6 +21,7 @@ def index():
     mfg = request.args.get('mfg', '').strip()
     neg = request.args.get('neg') == '1'
     web = request.args.get('web') == '1'
+    sort = request.args.get('sort', '').strip()
     page = request.args.get('page', 1, type=int)
 
     query = PartInventory.query.filter_by(organization_id=org_id)
@@ -39,6 +40,14 @@ def index():
 
     if neg:
         query = query.order_by(PartInventory.stock_on_hand.asc())
+    elif sort in ('qoh_asc', 'qoh_desc'):
+        # Zero/negative-stock parts sink to the bottom regardless of
+        # direction - sorting by on-hand qty is for finding what you DO
+        # have (e.g. parts just received within a manufacturer filter),
+        # not for paging past dozens of zero-stock rows to get there.
+        zero_last = (PartInventory.stock_on_hand <= 0).asc()
+        qty_order = PartInventory.stock_on_hand.asc() if sort == 'qoh_asc' else PartInventory.stock_on_hand.desc()
+        query = query.order_by(zero_last, qty_order)
     elif q or mfg or web:
         query = query.order_by(PartInventory.part_number.asc())
     else:
@@ -58,7 +67,7 @@ def index():
 
     form = PartInventoryForm()
     return render_template('inventory/index.html', parts=pagination.items, pagination=pagination,
-                           manufacturers=manufacturers, q=q, mfg=mfg, neg=neg, web=web,
+                           manufacturers=manufacturers, q=q, mfg=mfg, neg=neg, web=web, sort=sort,
                            negative_count=negative_count, web_count=web_count, form=form)
 
 @inventory_bp.route('/parts/add', methods=['POST'])

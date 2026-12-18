@@ -50,9 +50,16 @@
                                 <label class="form-check-label small" for="webOnly">On website{% if web_count %} ({{ '{:,}'.format(web_count) }}){% endif %}</label>
                             </div>
                         </div>
+                        <div class="col-sm-4 col-md-3">
+                            <select name="sort" class="form-select form-select-sm" onchange="this.form.submit()">
+                                <option value="">Sort: Default</option>
+                                <option value="qoh_desc" {% if sort == 'qoh_desc' %}selected{% endif %}>On Hand: High → Low (0 last)</option>
+                                <option value="qoh_asc" {% if sort == 'qoh_asc' %}selected{% endif %}>On Hand: Low → High (0 last)</option>
+                            </select>
+                        </div>
                         <div class="col-auto">
                             <button type="submit" class="btn btn-sm btn-primary">Filter</button>
-                            {% if q or mfg or neg or web %}
+                            {% if q or mfg or neg or web or sort %}
                             <a href="{{ url_for('inventory.index') }}" class="btn btn-sm btn-outline-secondary">Clear</a>
                             {% endif %}
                         </div>
@@ -164,7 +171,7 @@
                     </span>
                     <nav>
                         <ul class="pagination pagination-sm mb-0">
-                            {% set args = {} %}{% if q %}{% set _ = args.update({'q': q}) %}{% endif %}{% if mfg %}{% set _ = args.update({'mfg': mfg}) %}{% endif %}{% if neg %}{% set _ = args.update({'neg': 1}) %}{% endif %}{% if web %}{% set _ = args.update({'web': 1}) %}{% endif %}
+                            {% set args = {} %}{% if q %}{% set _ = args.update({'q': q}) %}{% endif %}{% if mfg %}{% set _ = args.update({'mfg': mfg}) %}{% endif %}{% if neg %}{% set _ = args.update({'neg': 1}) %}{% endif %}{% if web %}{% set _ = args.update({'web': 1}) %}{% endif %}{% if sort %}{% set _ = args.update({'sort': sort}) %}{% endif %}
                             <li class="page-item {{ 'disabled' if not pagination.has_prev }}">
                                 <a class="page-link" href="{{ url_for('inventory.index', page=pagination.prev_num, **args) }}">Prev</a>
                             </li>
