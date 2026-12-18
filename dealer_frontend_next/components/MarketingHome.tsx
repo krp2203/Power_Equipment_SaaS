@@ -53,6 +53,17 @@ const FEATURES = [
 export default function MarketingHome() {
     return (
         <div className="flex flex-col min-h-screen bg-white text-gray-900">
+            {/* Minimal top bar - this page has no dealer Header/Nav (see
+                app/layout.tsx), so this is the only way to reach /auth/login
+                from here at all: both for an existing dealer who lands here
+                by mistake, and for super-admin access (org 1 IS the
+                super-admin tenant, logging in here is how that's reached). */}
+            <div className="bg-gray-900 text-gray-300 text-sm">
+                <div className="max-w-6xl mx-auto px-4 py-3 flex justify-end">
+                    <a href="/auth/login/" className="hover:text-white transition-colors">Log In</a>
+                </div>
+            </div>
+
             {/* Hero */}
             <section className="bg-gray-900 text-white">
                 <div className="max-w-6xl mx-auto px-4 py-20 text-center">
