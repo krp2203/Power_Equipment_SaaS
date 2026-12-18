@@ -42,7 +42,21 @@
                         </td>
                         <td class="text-center">{{ line.quantity_ordered }}</td>
                         <td class="text-center">{{ line.quantity_received }}</td>
-                        <td class="text-end">{{ '$%.2f'|format(line.unit_cost) if line.unit_cost is not none else '-' }}</td>
+                        <td class="text-end">
+                            {% if po.status != 'received' %}
+                            <form method="POST" action="{{ url_for('purchasing.update_po_line_cost', po_id=po.id, line_id=line.id) }}" class="d-flex justify-content-end align-items-center">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                                <div class="input-group input-group-sm" style="width:130px;">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" step="0.01" min="0" name="unit_cost" class="form-control"
+                                           value="{{ '%.2f'|format(line.unit_cost) if line.unit_cost is not none else '' }}">
+                                    <button type="submit" class="btn btn-outline-secondary">Save</button>
+                                </div>
+                            </form>
+                            {% else %}
+                            {{ '$%.2f'|format(line.unit_cost) if line.unit_cost is not none else '-' }}
+                            {% endif %}
+                        </td>
                         <td class="text-end">
                             {% if line.quantity_received < line.quantity_ordered and po.status in ('ordered', 'partially_received') %}
                             <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#receiveModal{{ line.id }}">Receive</button>
@@ -140,7 +154,7 @@
                     </div>
                 </div>
 
-                <div class="mb-3"><label class="form-label">Unit Cost</label><input type="number" step="0.01" name="unit_cost" class="form-control"></div>
+                <div class="mb-3"><label class="form-label">Unit Cost</label><input type="number" step="0.01" name="unit_cost" id="poUnitCost" class="form-control"></div>
                 <button type="submit" class="btn btn-primary">Add Line Item</button>
             </form>
         </div>
@@ -162,12 +176,25 @@ PartPicker.wire(
     document.getElementById('poPartSearch'),
     function (p) {
         document.getElementById('poPartId').value = p.id;
+        var costInput = document.getElementById('poUnitCost');
         var h = document.getElementById('poPartHint');
-        h.textContent = 'Selected ' + p.part_number + (p.manufacturer ? ' · ' + p.manufacturer : '') + ' · cost $' + p.price.toFixed(2);
+        // Unit Cost on a PO is what we pay the vendor (dealer_cost), not
+        // the dealer's sell price (p.price) - those are two different
+        // numbers and only dealer_cost belongs here.
+        if (p.dealer_cost !== null && p.dealer_cost !== undefined) {
+            costInput.value = p.dealer_cost.toFixed(2);
+            h.className = 'small text-success mt-1';
+            h.textContent = 'Selected ' + p.part_number + (p.manufacturer ? ' · ' + p.manufacturer : '') + ' · dealer cost $' + p.dealer_cost.toFixed(2);
+        } else {
+            costInput.value = '';
+            h.className = 'small text-danger mt-1';
+            h.textContent = 'Selected ' + p.part_number + (p.manufacturer ? ' · ' + p.manufacturer : '') + ' · no dealer cost on file, enter it manually below';
+        }
         h.classList.remove('d-none');
     },
     function () {
         document.getElementById('poPartId').value = '';
+        document.getElementById('poUnitCost').value = '';
         document.getElementById('poPartHint').classList.add('d-none');
     }
 );
