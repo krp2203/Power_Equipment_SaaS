@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import PartSmartFrame from '@/components/PartSmartFrame';
 import { PartItem, DealerConfig } from '@/lib/types';
 
@@ -17,6 +17,14 @@ export default function PartsPage() {
     const [parts, setParts] = useState<PartItem[]>([]);
     const [config, setConfig] = useState<DealerConfig | null>(null);
     const [loading, setLoading] = useState(true);
+
+    // Narrowing a long combined catalog down by brand, plus a keyword search
+    // that doubles as a "part type" filter (e.g. "air filter", "carburetor
+    // kit") since there's no separate category field - descriptions already
+    // read that way from the price-file imports, so matching against them
+    // gets the same result without a schema change.
+    const [mfgFilter, setMfgFilter] = useState('');
+    const [searchQuery, setSearchQuery] = useState('');
 
     // Quote list ("cart" stand-in until there's real checkout) - kept in
     // localStorage so it survives a reload/navigation while browsing parts.
@@ -149,16 +157,66 @@ export default function PartsPage() {
     const ctaLabel = contactPhone ? `Call for Pricing: ${contactPhone}` : 'Contact Us for Pricing';
     const totalQuoteQty = quoteLines.reduce((sum, l) => sum + l.quantity, 0);
 
+    const manufacturers = useMemo(
+        () => Array.from(new Set(parts.map(p => p.manufacturer).filter((m): m is string => !!m))).sort(),
+        [parts]
+    );
+
+    const visibleParts = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return parts
+            .filter(p => !mfgFilter || p.manufacturer === mfgFilter)
+            .filter(p => !q || p.part_number.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q))
+            // Grouping by manufacturer (then part #) makes a long combined
+            // catalog browsable even with no explicit sort control touched -
+            // the API's own order (most-recently-updated-first) is fine for
+            // admin use but not for a customer scanning a catalog.
+            .sort((a, b) => {
+                const mfgCompare = (a.manufacturer || '').localeCompare(b.manufacturer || '');
+                return mfgCompare !== 0 ? mfgCompare : a.part_number.localeCompare(b.part_number);
+            });
+    }, [parts, mfgFilter, searchQuery]);
+
     return (
         <div className="max-w-7xl mx-auto px-4 py-12">
             <div className="space-y-12">
                 <section>
-                    <div className="flex justify-between items-center mb-6">
+                    <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
                         <h1 className="text-3xl font-bold">In-Stock Parts</h1>
                         <div className="text-sm text-gray-500">
-                            {parts.length} items found
+                            {visibleParts.length} of {parts.length} items found
                         </div>
                     </div>
+
+                    {!loading && parts.length > 0 && (
+                        <div className="flex flex-wrap gap-3 mb-6">
+                            <select
+                                value={mfgFilter}
+                                onChange={e => setMfgFilter(e.target.value)}
+                                className="border rounded-lg px-3 py-2 text-sm bg-white"
+                            >
+                                <option value="">All Manufacturers</option>
+                                {manufacturers.map(m => (
+                                    <option key={m} value={m}>{m}</option>
+                                ))}
+                            </select>
+                            <input
+                                type="search"
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                placeholder="Search part # or description (e.g. air filter, carburetor kit)…"
+                                className="border rounded-lg px-3 py-2 text-sm flex-1 min-w-[240px]"
+                            />
+                            {(mfgFilter || searchQuery) && (
+                                <button
+                                    onClick={() => { setMfgFilter(''); setSearchQuery(''); }}
+                                    className="text-sm text-blue-600 hover:text-blue-800 font-medium px-2"
+                                >
+                                    Clear
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     {loading ? (
                         <div className="text-center py-12">Loading local inventory...</div>
@@ -166,9 +224,13 @@ export default function PartsPage() {
                         <div className="text-center py-12 bg-gray-50 rounded-lg border border-dashed">
                             <p className="text-gray-500">No local parts currently listed in inventory.</p>
                         </div>
+                    ) : visibleParts.length === 0 ? (
+                        <div className="text-center py-12 bg-gray-50 rounded-lg border border-dashed">
+                            <p className="text-gray-500">No parts match your filter.</p>
+                        </div>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                            {parts.map(part => {
+                            {visibleParts.map(part => {
                                 const inQuote = quoteLines.find(l => l.part_id === part.id);
                                 return (
                                     <div key={part.id} className="border rounded-lg bg-white overflow-hidden shadow-sm flex flex-col min-w-0">
