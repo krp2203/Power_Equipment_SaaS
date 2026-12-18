@@ -375,7 +375,7 @@ PartPicker.wire(
         document.getElementById('sourceId').value = '';
         document.getElementById('adUnitPreview').classList.add('d-none');
     },
-    {{ url_for('units.search_units')|tojson }}
+    {{ url_for('inventory.search_units')|tojson }}
 );
 
 // ===== DRAG & DROP FUNCTIONALITY =====
