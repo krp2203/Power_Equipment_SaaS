@@ -3,19 +3,21 @@
 // app/page.tsx detects the Master org (config.slug === 'demo'). Never
 // shown on any real dealer's own subdomain/custom domain.
 //
-// Screenshot slots below are intentionally placeholders (dashed border,
-// "[Add screenshot: ...]" label) rather than real images - this session
-// has no browser/screenshot tool available, so Kenneth is dropping in
-// real captures from Pennsburg Power Equipment's live site afterward.
-// Swap each <ScreenshotSlot> for a real <img> once those exist.
+// Screenshots: hero + parts listing are real captures of Pennsburg Power
+// Equipment's live public site; the admin dashboard shot is Ken's Mowers'
+// (Kenneth's own org, chosen specifically to avoid showing a third party's
+// internal admin screen) - all three in public/marketing/.
 
-function ScreenshotSlot({ label, aspect = 'aspect-video' }: { label: string; aspect?: string }) {
-    return (
-        <div className={`${aspect} w-full rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-gray-400 text-sm p-4 text-center`}>
-            [Add screenshot: {label}]
-        </div>
-    );
-}
+// Real dealer sites to showcase as live proof - only ones Kenneth's
+// explicitly OK naming publicly here. Add more as they come online;
+// each just needs a name, live URL, and a one-line description.
+const EXAMPLE_SITES = [
+    {
+        name: 'Pennsburg Power Equipment',
+        url: 'https://pennsburgpowerequipment.com/',
+        text: 'Sales, parts, service, and rentals - all on one site.',
+    },
+];
 
 const FEATURES = [
     {
@@ -89,7 +91,11 @@ export default function MarketingHome() {
 
             {/* Hero screenshot */}
             <section className="max-w-5xl mx-auto px-4 -mt-10 mb-16">
-                <ScreenshotSlot label="Pennsburg Power Equipment dealer homepage" aspect="aspect-[16/9]" />
+                <img
+                    src="/marketing/pennsburg-homepage.png"
+                    alt="Pennsburg Power Equipment's dealer homepage, built on this platform"
+                    className="w-full rounded-xl border shadow-lg"
+                />
             </section>
 
             {/* Features */}
@@ -109,12 +115,41 @@ export default function MarketingHome() {
             {/* Product screenshots */}
             <section className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                    <ScreenshotSlot label="Pennsburg parts/inventory listing" />
+                    <img
+                        src="/marketing/pennsburg-inventory.webp"
+                        alt="Pennsburg Power Equipment's public inventory listing"
+                        className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
+                    />
                     <p className="text-center text-sm text-gray-500 mt-3">Your public inventory, always up to date.</p>
                 </div>
                 <div>
-                    <ScreenshotSlot label="Admin dashboard (e.g. Marketing or Inventory page)" />
+                    <img
+                        src="/marketing/kens-mowers-admin.png"
+                        alt="Ken's Mowers' admin Dealer Control Center dashboard"
+                        className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
+                    />
                     <p className="text-center text-sm text-gray-500 mt-3">The same dashboard dealers run their whole business from.</p>
+                </div>
+            </section>
+
+            {/* Live examples */}
+            <section className="max-w-6xl mx-auto px-4 py-12">
+                <h2 className="text-3xl font-bold text-center mb-2">See it in action</h2>
+                <p className="text-center text-gray-500 mb-10">Real dealers, running on this platform right now.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-3xl mx-auto">
+                    {EXAMPLE_SITES.map((site) => (
+                        <a
+                            key={site.url}
+                            href={site.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="border rounded-xl p-6 hover:shadow-md hover:border-blue-300 transition-all block"
+                        >
+                            <h3 className="font-bold text-lg mb-1">{site.name}</h3>
+                            <p className="text-gray-600 text-sm mb-3">{site.text}</p>
+                            <span className="text-blue-600 text-sm font-medium">Visit site →</span>
+                        </a>
+                    ))}
                 </div>
             </section>
 
