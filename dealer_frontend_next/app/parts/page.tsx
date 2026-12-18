@@ -171,13 +171,13 @@ export default function PartsPage() {
                             {parts.map(part => {
                                 const inQuote = quoteLines.find(l => l.part_id === part.id);
                                 return (
-                                    <div key={part.id} className="border rounded-lg bg-white overflow-hidden shadow-sm flex flex-col">
-                                        <div className="aspect-square bg-gray-50 relative border-b">
+                                    <div key={part.id} className="border rounded-lg bg-white overflow-hidden shadow-sm flex flex-col min-w-0">
+                                        <div className="aspect-square bg-gray-50 relative border-b overflow-hidden">
                                             {part.image ? (
                                                 <img
                                                     src={part.image}
                                                     alt={part.part_number}
-                                                    className="object-cover w-full h-full"
+                                                    className="absolute inset-0 w-full h-full object-cover"
                                                 />
                                             ) : (
                                                 <div className="flex items-center justify-center h-full text-gray-300">
