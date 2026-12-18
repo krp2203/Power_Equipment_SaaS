@@ -28,11 +28,23 @@ class Organization(db.Model):
 
     # Billing / Square
     customer_id = db.Column(db.String(100), nullable=True) # Square Customer ID
+    card_id = db.Column(db.String(100), nullable=True) # Square card-on-file ID - only set for
+        # the card-up-front trial signup (marketing.start_trial); the older
+        # no-card trial + manual "Start My Plan" path never needed to persist
+        # this since it stores+charges+discards a card in one short-lived call.
     subscription_id = db.Column(db.String(100), nullable=True) # Square Subscription ID
     subscription_status = db.Column(db.String(50), default='trial') # trial, active, past_due, canceled, exempt (billing permanently opted-out, e.g. a personal test/goodwill account)
     plan_type = db.Column(db.String(50), default='base') # base, base_plus_fb, etc.
     monthly_price = db.Column(db.Integer, default=4900) # Cents. Per-org override, defaults to $49/mo base plan.
-    trial_ends_at = db.Column(db.DateTime, nullable=True) # 10-day free trial expiry; no auto-action taken on expiry.
+    trial_ends_at = db.Column(db.DateTime, nullable=True) # Free trial expiry. For an org with no
+        # card_id (the original signup path), no auto-action is taken on expiry -
+        # for one with a card_id, charge_expired_trial_setup_fees (app/tasks/billing.py)
+        # charges the one-time setup fee automatically around this date, while
+        # Square's own subscription (already scheduled at signup, see
+        # billing_service.start_trial_with_card) bills the recurring amount on its own.
+    setup_fee_charged_at = db.Column(db.DateTime, nullable=True) # When the one-time $199
+        # setup fee was actually charged for a card-up-front trial - also the
+        # idempotency guard so the daily task never double-charges an org.
 
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     onboarding_complete = db.Column(db.Boolean, default=False, nullable=False)

@@ -29,6 +29,60 @@ def _one_month_from_today():
     return date(year, month, day).isoformat()
 
 
+def start_trial_with_card(org, card_nonce, contact_email, contact_name, trial_end_date):
+    """
+    Starts a card-up-front trial (marketing.start_trial, the public signup
+    flow at bentcrankshaft.com): stores the card and schedules a real Square
+    subscription to start billing on `trial_end_date`, but charges NOTHING
+    today - unlike activate_subscription below, which charges the setup fee
+    + first month immediately because it's converting an existing no-card
+    trial that's already past the point of needing a nudge.
+
+    Square's own subscription billing engine fires the recurring $49/mo
+    automatically on trial_end_date; the one-time $199 setup fee can't ride
+    along on a subscription object, so it's charged separately by
+    app/tasks/billing.py's daily task once the trial actually ends, using
+    the card_id persisted here.
+
+    Raises ActivationError with a user-safe message on any failure.
+    Returns nothing; mutates and commits `org` on success.
+    """
+    from app.core.extensions import db
+    from app.integrations.square_payments import SquarePaymentService
+
+    monthly_price_cents = org.monthly_price or DEFAULT_MONTHLY_CENTS
+
+    square = SquarePaymentService()
+
+    customer_id = org.customer_id or square.create_customer(contact_email, contact_name)
+    if not customer_id:
+        raise ActivationError("Could not create payment customer. Please try again.")
+
+    card_id = square.store_card(customer_id, card_nonce)
+    if not card_id:
+        raise ActivationError("Could not save the card on file. Please try again.")
+
+    plan_variation_id = square.ensure_base_plan_variation()
+    if not plan_variation_id:
+        raise ActivationError("Could not set up your subscription plan. Please try again.")
+
+    subscription_id = square.start_subscription(
+        customer_id, card_id, plan_variation_id, monthly_price_cents,
+        start_date=trial_end_date.strftime('%Y-%m-%d'),
+    )
+    if not subscription_id:
+        raise ActivationError("Could not schedule your subscription. Please try again.")
+
+    org.customer_id = customer_id
+    org.card_id = card_id
+    org.subscription_id = subscription_id
+    org.monthly_price = monthly_price_cents
+    # subscription_status stays 'trial' - the webhook (app/modules/api/
+    # routes.py's square_webhook) flips it to 'active' on its own once this
+    # scheduled subscription actually bills on trial_end_date.
+    db.session.commit()
+
+
 def activate_subscription(org, card_nonce, contact_email, contact_name):
     """
     Converts a trial Organization to an active paid subscription:
