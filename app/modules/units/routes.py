@@ -20,6 +20,56 @@ def index():
     units = query.order_by(Unit.id.desc()).limit(50).all() # Limit for performance
     return render_template('units/index.html', units=units, search=search)
 
+@units_bp.route('/units/search')
+@login_required
+def search_units():
+    """AJAX type-ahead for picking an existing whole good - used by the
+    Marketing > Media "advertise a whole good" picker, mirroring
+    inventory.search_parts' shape/conventions for the equivalent part picker."""
+    q = request.args.get('q', '').strip()
+    if len(q) < 2:
+        return {'results': []}
+
+    like = f'%{q}%'
+    rows = (Unit.query
+            .filter_by(organization_id=g.current_org_id, is_inventory=True)
+            .filter(db.or_(
+                Unit.manufacturer.ilike(like),
+                Unit.model_number.ilike(like),
+                Unit.serial_number.ilike(like),
+            ))
+            .order_by(Unit.manufacturer, Unit.model_number)
+            .limit(25)
+            .all())
+
+    def _primary_image(unit):
+        if not unit.images:
+            return None
+        primary = next((i for i in unit.images if i.is_primary), unit.images[0])
+        return primary.image_url
+
+    return {'results': [{
+        'id': u.id,
+        # 'part_number' is a reused key, not a real part number - the shared
+        # part_picker.html dropdown component (built for PartInventory rows)
+        # renders whatever's under this key as its bold first line, and
+        # serial_number is the most useful at-a-glance identifier for a unit
+        # in that same slot. model_number is still its own proper field below
+        # for anything that needs it by its real name.
+        'part_number': u.serial_number or u.model_number or '',
+        'manufacturer': u.manufacturer or '',
+        'model_number': u.model_number or '',
+        'serial_number': u.serial_number or '',
+        'description': u.description or '',
+        'price': float(u.price) if u.price is not None else None,
+        'image': _primary_image(u),
+        'status': u.status,
+        # Reused by the shared picker's "in stock"/"special order" badge -
+        # a unit isn't restocked, but "Available" maps onto the same idea.
+        'stock': 1 if u.status == 'Available' else 0,
+    } for u in rows]}
+
+
 @units_bp.route('/units/add', methods=['GET', 'POST'])
 @login_required
 def add():

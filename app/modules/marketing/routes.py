@@ -10,7 +10,7 @@ from . import marketing_bp
 from .forms import MarketingPostForm
 from app.integrations.facebook import get_facebook_service
 from app.core.extensions import csrf, db
-from app.core.models import FacebookPost, MediaContent, ScheduledPost, Banner
+from app.core.models import FacebookPost, MediaContent, ScheduledPost, Banner, PartInventory, Unit
 # from . import chunk_upload  <-- causing circular import if chunk_upload imports blueprint
 import app.modules.marketing.chunk_upload as chunk_upload
 
@@ -616,58 +616,127 @@ def media():
 
     if request.method == 'POST':
         try:
-            media_file = request.files.get('media')
-            if not media_file:
-                flash('No file provided.', 'danger')
-                return redirect(url_for('marketing.media'))
+            # Advertising an existing Part or Whole Good reuses its own
+            # inventory photo instead of requiring a fresh upload - these
+            # defaults get overridden below by whatever staff actually typed
+            # into Title/Description/Click-Through URL.
+            source_type = request.form.get('source_type', '').strip()
+            source_id = request.form.get('source_id', '').strip()
+            default_title = None
+            default_description = None
+            default_link_url = None
 
-            filename = secure_filename(media_file.filename)
-            ext = os.path.splitext(filename)[1].lower()
-
-            # Validate file type
-            video_extensions = ['.mp4', '.mov', '.avi', '.wmv', '.flv', '.mkv', '.webm']
-            image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']
-
-            if ext in video_extensions:
-                media_type = 'video'
-            elif ext in image_extensions:
-                media_type = 'image'
-            else:
-                flash(f'Invalid file type: {ext}. Allowed: images (jpg, png, gif, etc) or videos (mp4, mov, avi, etc).', 'danger')
-                return redirect(url_for('marketing.media'))
-
-            # Create upload directory
-            upload_dir = os.path.join(current_app.root_path, 'static', 'uploads', 'media', str(org.id))
-            os.makedirs(upload_dir, exist_ok=True)
-
-            unique_filename = f"{uuid.uuid4().hex}{ext}"
-            file_path = os.path.join(upload_dir, unique_filename)
-            media_file.save(file_path)
-
-            # Construct relative media URL
-            media_url = f"/static/uploads/media/{org.id}/{unique_filename}"
-
-            # Generate thumbnails based on media type
-            thumbnail_url = None
-            if media_type == 'image':
-                # For images, use the original media URL as the thumbnail
-                # This preserves quality when displaying at h-80 in carousel
-                thumbnail_url = media_url
-            elif media_type == 'video':
-                # For videos, generate a thumbnail from the first frame
+            if source_type in ('part', 'unit') and source_id:
                 try:
-                    thumbnail_filename = f"{uuid.uuid4().hex}_thumb.jpg"
-                    thumbnail_path = os.path.join(upload_dir, thumbnail_filename)
+                    source_id = int(source_id)
+                except ValueError:
+                    flash('Invalid item selected.', 'danger')
+                    return redirect(url_for('marketing.media'))
 
-                    if generate_video_thumbnail(file_path, thumbnail_path):
-                        # Construct thumbnail URL
-                        if org.slug:
-                            thumbnail_url = f"/static/uploads/media/{org.id}/{thumbnail_filename}"
-                        else:
-                            thumbnail_url = f"/static/uploads/media/{org.id}/{thumbnail_filename}"
-                except Exception as e:
-                    current_app.logger.error(f"Failed to generate video thumbnail: {str(e)}")
-                    # If thumbnail generation fails, fall back to not having a thumbnail
+                if source_type == 'part':
+                    item = PartInventory.query.filter_by(id=source_id, organization_id=org.id).first()
+                    if not item:
+                        flash('That part could not be found.', 'danger')
+                        return redirect(url_for('marketing.media'))
+                    if not item.image_url:
+                        flash(f'"{item.part_number}" has no photo on file yet - add one on the Inventory page first, or upload a file here instead.', 'danger')
+                        return redirect(url_for('marketing.media'))
+                    media_url = item.image_url
+                    default_title = f"{item.part_number} - {item.description}" if item.description else item.part_number
+                    default_description = item.description
+                    default_link_url = '/parts'
+                    regular_price = None  # parts have no public sell price surfaced on an ad; special_price stands alone
+                else:
+                    item = Unit.query.filter_by(id=source_id, organization_id=org.id).first()
+                    if not item:
+                        flash('That whole good could not be found.', 'danger')
+                        return redirect(url_for('marketing.media'))
+                    primary_image = next((i.image_url for i in item.images if i.is_primary), None) or (item.images[0].image_url if item.images else None)
+                    if not primary_image:
+                        flash(f'"{item.manufacturer} {item.model_number}" has no photo on file yet - add one on its Inventory page first, or upload a file here instead.', 'danger')
+                        return redirect(url_for('marketing.media'))
+                    media_url = primary_image
+                    default_title = f"{item.manufacturer} {item.model_number}".strip()
+                    default_description = item.description
+                    default_link_url = f"/inventory/{item.id}"
+                    regular_price = float(item.price) if item.price is not None else None
+
+                media_type = 'image'
+                thumbnail_url = media_url
+
+            else:
+                regular_price = None
+                media_file = request.files.get('media')
+                if not media_file:
+                    flash('No file provided.', 'danger')
+                    return redirect(url_for('marketing.media'))
+
+                filename = secure_filename(media_file.filename)
+                default_title = filename
+                ext = os.path.splitext(filename)[1].lower()
+
+                # Validate file type
+                video_extensions = ['.mp4', '.mov', '.avi', '.wmv', '.flv', '.mkv', '.webm']
+                image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']
+
+                if ext in video_extensions:
+                    media_type = 'video'
+                elif ext in image_extensions:
+                    media_type = 'image'
+                else:
+                    flash(f'Invalid file type: {ext}. Allowed: images (jpg, png, gif, etc) or videos (mp4, mov, avi, etc).', 'danger')
+                    return redirect(url_for('marketing.media'))
+
+                # Create upload directory
+                upload_dir = os.path.join(current_app.root_path, 'static', 'uploads', 'media', str(org.id))
+                os.makedirs(upload_dir, exist_ok=True)
+
+                unique_filename = f"{uuid.uuid4().hex}{ext}"
+                file_path = os.path.join(upload_dir, unique_filename)
+                media_file.save(file_path)
+
+                # Construct relative media URL
+                media_url = f"/static/uploads/media/{org.id}/{unique_filename}"
+
+                # Generate thumbnails based on media type
+                thumbnail_url = None
+                if media_type == 'image':
+                    # For images, use the original media URL as the thumbnail
+                    # This preserves quality when displaying at h-80 in carousel
+                    thumbnail_url = media_url
+                elif media_type == 'video':
+                    # For videos, generate a thumbnail from the first frame
+                    try:
+                        thumbnail_filename = f"{uuid.uuid4().hex}_thumb.jpg"
+                        thumbnail_path = os.path.join(upload_dir, thumbnail_filename)
+
+                        if generate_video_thumbnail(file_path, thumbnail_path):
+                            # Construct thumbnail URL
+                            if org.slug:
+                                thumbnail_url = f"/static/uploads/media/{org.id}/{thumbnail_filename}"
+                            else:
+                                thumbnail_url = f"/static/uploads/media/{org.id}/{thumbnail_filename}"
+                    except Exception as e:
+                        current_app.logger.error(f"Failed to generate video thumbnail: {str(e)}")
+                        # If thumbnail generation fails, fall back to not having a thumbnail
+
+            # A special/sale price typed in for this ad only - it does not
+            # touch the part/unit's own listed price, just gets folded into
+            # whichever description actually ends up posted (the auto-filled
+            # item description, staff's own edit of it, or blank) so it shows
+            # up on both the banner and the Facebook caption.
+            final_description = request.form.get('description') or default_description
+            special_price_raw = request.form.get('special_price', '').strip()
+            if special_price_raw:
+                try:
+                    special_price = float(special_price_raw)
+                except ValueError:
+                    flash('Special price must be a number.', 'danger')
+                    return redirect(url_for('marketing.media'))
+                price_line = f"\U0001F525 Special Price: ${special_price:,.2f}"
+                if regular_price:
+                    price_line += f" (reg. ${regular_price:,.2f})"
+                final_description = f"{price_line}\n\n{final_description}" if final_description else price_line
 
             # Parse destinations
             post_to_facebook = 'post_to_facebook' in request.form and fb_configured
@@ -709,12 +778,12 @@ def media():
             # Create MediaContent
             media_content = MediaContent(
                 organization_id=org.id,
-                title=request.form.get('title') or filename,
-                description=request.form.get('description'),
+                title=request.form.get('title') or default_title,
+                description=final_description,
                 media_url=media_url,
                 thumbnail_url=thumbnail_url,
                 media_type=media_type,
-                link_url=request.form.get('link_url'),
+                link_url=request.form.get('link_url') or default_link_url,
                 post_to_facebook=post_to_facebook,
                 post_to_instagram=post_to_instagram,
                 post_to_banner=post_to_banner,

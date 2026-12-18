@@ -18,8 +18,9 @@ window.PartPicker = (function () {
     function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function money(n) { return '$' + (Number(n) || 0).toFixed(2); }
 
-    function wire(input, onPick, onClear) {
+    function wire(input, onPick, onClear, searchUrl) {
         if (!input || input.dataset.ppWired) return;
+        const effectiveUrl = searchUrl || SEARCH_URL;
         input.dataset.ppWired = '1';
         input.setAttribute('autocomplete', 'off');
 
@@ -75,7 +76,7 @@ window.PartPicker = (function () {
             const q = input.value.trim();
             if (q.length < 2) { hide(); return; }
             timers.set(input, setTimeout(function () {
-                fetch(SEARCH_URL + '?q=' + encodeURIComponent(q))
+                fetch(effectiveUrl + '?q=' + encodeURIComponent(q))
                     .then(function (r) { return r.json(); })
                     .then(function (d) { render(d.results || []); })
                     .catch(hide);
