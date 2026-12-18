@@ -799,10 +799,16 @@ def media():
             # all until the task touched MediaContent, so a stuck worker and
             # a successful post were indistinguishable in the data.
             if post_now and post_to_facebook:
-                from app.tasks.marketing import post_media_task, get_or_create_scheduled_post
+                from app.tasks.marketing import post_media_task, get_or_create_scheduled_post, make_absolute_url
                 message = f"{media_content.title}"
                 if media_content.description:
                     message += f"\n\n{media_content.description}"
+                # A photo post has no separate "link" field like a text-only
+                # feed post does - Facebook's Graph API only makes a URL
+                # clickable (and shows a preview card) when it's actually in
+                # the caption text, same as the existing post_unit() pattern.
+                if media_content.link_url:
+                    message += f"\n\n🔗 {make_absolute_url(media_content.link_url, org.slug)}"
 
                 sp = get_or_create_scheduled_post(media_content, 'facebook', datetime.utcnow())
                 task_result = post_media_task.delay(
