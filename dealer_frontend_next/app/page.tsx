@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { getDealerConfig } from '@/lib/api';
 import BrandCarousel from '@/components/BrandCarousel';
@@ -7,6 +8,26 @@ import FinancingBar from '@/components/FinancingBar';
 import MarketingHome from '@/components/MarketingHome';
 
 export const dynamic = 'force-dynamic';
+
+// DealerDeck branding (title + favicon) only for the Master org's marketing
+// page below - an empty object here falls back to layout.tsx's defaults for
+// every real dealer, so this never touches any dealer's own site/favicon.
+export async function generateMetadata(): Promise<Metadata> {
+  const config = await getDealerConfig();
+  if (config.slug === 'demo') {
+    return {
+      title: 'DealerDeck - The OPE Suite',
+      icons: {
+        icon: [
+          { url: '/dealerdeck/favicon.svg', type: 'image/svg+xml' },
+          { url: '/dealerdeck/favicon-32.png', sizes: '32x32' },
+        ],
+        apple: '/dealerdeck/apple-touch-icon.png',
+      },
+    };
+  }
+  return {};
+}
 
 export default async function Home() {
   const config = await getDealerConfig();

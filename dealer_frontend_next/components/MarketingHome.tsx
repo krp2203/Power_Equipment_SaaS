@@ -3,11 +3,25 @@
 // app/page.tsx detects the Master org (config.slug === 'demo'). Never
 // shown on any real dealer's own subdomain/custom domain.
 //
+// Branding: DealerDeck logo/colors/font (public/dealerdeck/, from the
+// dealerdeck-logo.zip brand kit) - logo and dark-transparent variant
+// pick is based on each section's ACTUAL background color (not the
+// kit's literal "header=light" rule, since this page's own header/top
+// bar is dark-themed, not light). Page wording is unchanged - branding
+// only, per Kenneth's instruction.
+//
 // Screenshots are all real captures of Ken's Mowers (Kenneth's own org) -
 // deliberately not Pennsburg's: the live "See it in action" link below
 // points there instead, but Kenneth didn't want a third party's actual
 // site standing in as this page's own product screenshots. All three
 // images live in public/site-assets/.
+
+import { Montserrat } from 'next/font/google';
+
+// Scoped to this component only (next/font generates its own CSS class) -
+// doesn't touch the rest of the app's font, which stays Inter per
+// Kenneth's instruction to only change branding, not other sites' type.
+const montserrat = Montserrat({ subsets: ['latin'], weight: ['700', '800'] });
 
 // Real dealer sites to showcase as live proof - only ones Kenneth's
 // explicitly OK naming publicly here. Add more as they come online;
@@ -61,16 +75,17 @@ export default function MarketingHome() {
                 from here at all: both for an existing dealer who lands here
                 by mistake, and for super-admin access (org 1 IS the
                 super-admin tenant, logging in here is how that's reached). */}
-            <div className="bg-gray-900 text-gray-300 text-sm">
-                <div className="max-w-6xl mx-auto px-4 py-3 flex justify-end">
+            <div className="bg-[#13171B] text-gray-300 text-sm">
+                <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
+                    <img src="/dealerdeck/dealerdeck-logo-dark-transparent.svg" alt="DealerDeck" className="h-7" />
                     <a href="/auth/login" className="hover:text-white transition-colors">Log In</a>
                 </div>
             </div>
 
             {/* Hero */}
-            <section className="bg-gray-900 text-white">
+            <section className="bg-[#13171B] text-white">
                 <div className="max-w-6xl mx-auto px-4 py-20 text-center">
-                    <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-4">
+                    <h1 className={`${montserrat.className} font-extrabold text-4xl md:text-5xl tracking-tight mb-4`}>
                         Everything your dealership needs, in one place.
                     </h1>
                     <p className="text-lg md:text-xl text-gray-300 max-w-2xl mx-auto mb-8">
@@ -80,7 +95,7 @@ export default function MarketingHome() {
                     </p>
                     <a
                         href="/auth/signup"
-                        className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-bold text-lg px-8 py-4 rounded-xl transition-colors"
+                        className="inline-block bg-[#F26B12] hover:brightness-110 text-white font-bold text-lg px-8 py-4 rounded-xl transition-all"
                     >
                         Start Your 30-Day Free Trial
                     </a>
@@ -101,12 +116,12 @@ export default function MarketingHome() {
 
             {/* Features */}
             <section className="max-w-6xl mx-auto px-4 py-12">
-                <h2 className="text-3xl font-bold text-center mb-12">Everything, actually connected</h2>
+                <h2 className={`${montserrat.className} font-bold text-3xl text-center mb-12`}>Everything, actually connected</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     {FEATURES.map((f) => (
                         <div key={f.title} className="border rounded-xl p-6">
                             <div className="text-3xl mb-3">{f.icon}</div>
-                            <h3 className="font-bold text-lg mb-2">{f.title}</h3>
+                            <h3 className={`${montserrat.className} font-bold text-lg mb-2`}>{f.title}</h3>
                             <p className="text-gray-600 text-sm">{f.text}</p>
                         </div>
                     ))}
@@ -135,7 +150,7 @@ export default function MarketingHome() {
 
             {/* Live examples */}
             <section className="max-w-6xl mx-auto px-4 py-12">
-                <h2 className="text-3xl font-bold text-center mb-2">See it in action</h2>
+                <h2 className={`${montserrat.className} font-bold text-3xl text-center mb-2`}>See it in action</h2>
                 <p className="text-center text-gray-500 mb-10">Real dealers, running on this platform right now.</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-3xl mx-auto">
                     {EXAMPLE_SITES.map((site) => (
@@ -144,11 +159,11 @@ export default function MarketingHome() {
                             href={site.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="border rounded-xl p-6 hover:shadow-md hover:border-blue-300 transition-all block"
+                            className="border rounded-xl p-6 hover:shadow-md hover:border-[#E85D04] transition-all block"
                         >
-                            <h3 className="font-bold text-lg mb-1">{site.name}</h3>
+                            <h3 className={`${montserrat.className} font-bold text-lg mb-1`}>{site.name}</h3>
                             <p className="text-gray-600 text-sm mb-3">{site.text}</p>
-                            <span className="text-blue-600 text-sm font-medium">Visit site →</span>
+                            <span className="text-[#C24E03] text-sm font-medium">Visit site →</span>
                         </a>
                     ))}
                 </div>
@@ -157,7 +172,7 @@ export default function MarketingHome() {
             {/* Pricing */}
             <section className="bg-gray-50 border-y">
                 <div className="max-w-3xl mx-auto px-4 py-16 text-center">
-                    <h2 className="text-3xl font-bold mb-4">Simple, upfront pricing</h2>
+                    <h2 className={`${montserrat.className} font-bold text-3xl mb-4`}>Simple, upfront pricing</h2>
                     <div className="bg-white border rounded-2xl shadow-sm p-10 inline-block">
                         <div className="text-5xl font-black mb-1">$49<span className="text-xl font-medium text-gray-500">/mo</span></div>
                         <div className="text-gray-500 mb-6">+ a one-time $199 setup fee</div>
@@ -169,7 +184,7 @@ export default function MarketingHome() {
                         </ul>
                         <a
                             href="/auth/signup"
-                            className="block bg-blue-600 hover:bg-blue-700 text-white font-bold text-lg px-8 py-4 rounded-xl transition-colors"
+                            className="block bg-[#E85D04] hover:brightness-110 text-white font-bold text-lg px-8 py-4 rounded-xl transition-all"
                         >
                             Start Your 30-Day Free Trial
                         </a>
@@ -177,8 +192,9 @@ export default function MarketingHome() {
                 </div>
             </section>
 
-            <footer className="text-center text-sm text-gray-400 py-8">
-                Power Equipment SaaS - built for dealers, by people who've run a parts counter.
+            <footer className="bg-[#13171B] text-center text-sm text-gray-400 py-10">
+                <img src="/dealerdeck/dealerdeck-logo-dark-transparent.svg" alt="DealerDeck" className="h-8 mx-auto mb-4" />
+                DealerDeck - built for dealers, by people who've run a parts counter.
             </footer>
         </div>
     );
