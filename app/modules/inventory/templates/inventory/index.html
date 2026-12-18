@@ -213,7 +213,7 @@
                     {{ form.hidden_tag() }}
                     <div class="mb-3">
                         <label class="form-label">Part Image</label>
-                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="addImageDropzone" tabindex="0">
+                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="addImageDropzone">
                             <div class="image-dropzone-preview"></div>
                             <div class="image-dropzone-hint small text-muted">Drag &amp; drop, paste, or click to choose an image</div>
                             {{ form.image(class="form-control d-none") }}
@@ -281,7 +281,7 @@
                     {{ form.hidden_tag() }}
                     <div class="mb-3">
                         <label class="form-label">Update Image</label>
-                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="editImageDropzone" tabindex="0">
+                        <div class="image-dropzone border border-2 border-dashed rounded p-2 text-center" id="editImageDropzone">
                             <div class="image-dropzone-preview"></div>
                             <div class="image-dropzone-hint small text-muted">Drag &amp; drop, paste, or click to replace</div>
                             {{ form.image(class="form-control d-none") }}
@@ -463,15 +463,25 @@
         zone.addEventListener('drop', function (e) {
             setFiles(e.dataTransfer.files);
         });
+    }
 
-        zone.addEventListener('paste', function (e) {
+    // Paste is bound to the whole modal, not the dropzone itself - clicking
+    // the dropzone to focus it (so Ctrl/Cmd+V would target it) immediately
+    // pops the file browser instead, so there's no way to focus it without
+    // that happening. Binding here means paste works the instant the modal
+    // is open, wherever focus actually landed (e.g. a snip tool's paste),
+    // no click needed at all.
+    function wireModalPaste(modalEl, zoneId) {
+        modalEl.addEventListener('paste', function (e) {
             const items = (e.clipboardData || window.clipboardData).items;
             for (const item of items) {
                 if (item.kind === 'file' && item.type.startsWith('image/')) {
                     const file = item.getAsFile();
                     const dt = new DataTransfer();
                     dt.items.add(file);
-                    setFiles(dt.files);
+                    const input = document.getElementById(zoneId).querySelector('input[type=file]');
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event('change'));
                     e.preventDefault();
                     break;
                 }
@@ -480,5 +490,7 @@
     }
 
     document.querySelectorAll('.image-dropzone').forEach(wireImageDropZone);
+    wireModalPaste(document.getElementById('addPartModal'), 'addImageDropzone');
+    wireModalPaste(document.getElementById('editPartModal'), 'editImageDropzone');
 </script>
 {% endblock %}
