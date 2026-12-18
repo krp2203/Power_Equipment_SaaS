@@ -256,6 +256,66 @@ def manage():
     return render_template('inventory/manage.html', units=units, current_sort=sort,
                             current_order=order, last_updated=last_updated)
 
+
+@inventory_bp.route('/units/search')
+@login_required
+def search_units():
+    """AJAX type-ahead for picking an existing whole good - used by the
+    Marketing > Media "advertise a whole good" picker, mirroring
+    search_parts' shape/conventions for the equivalent part picker.
+
+    Deliberately on inventory_bp (/admin/inventory/units/search), NOT the
+    separate units_bp blueprint (bare /units/...) that app/modules/units
+    actually lives under - that blueprint's own prefix isn't one nginx
+    proxies through to this backend at all (see its location regex), so a
+    first version of this route built there was reachable when called
+    directly in a shell but 404'd for real browser traffic. inventory_bp's
+    /admin/... prefix is already covered.
+    """
+    q = request.args.get('q', '').strip()
+    if len(q) < 2:
+        return {'results': []}
+
+    like = f'%{q}%'
+    rows = (Unit.query
+            .filter_by(organization_id=g.current_org.id, is_inventory=True)
+            .filter(db.or_(
+                Unit.manufacturer.ilike(like),
+                Unit.model_number.ilike(like),
+                Unit.serial_number.ilike(like),
+            ))
+            .order_by(Unit.manufacturer, Unit.model_number)
+            .limit(25)
+            .all())
+
+    def _primary_image(unit):
+        if not unit.images:
+            return None
+        primary = next((i for i in unit.images if i.is_primary), unit.images[0])
+        return primary.image_url
+
+    return {'results': [{
+        'id': u.id,
+        # 'part_number' is a reused key, not a real part number - the shared
+        # part_picker.html dropdown component (built for PartInventory rows)
+        # renders whatever's under this key as its bold first line, and
+        # serial_number is the most useful at-a-glance identifier for a unit
+        # in that same slot. model_number is still its own proper field below
+        # for anything that needs it by its real name.
+        'part_number': u.serial_number or u.model_number or '',
+        'manufacturer': u.manufacturer or '',
+        'model_number': u.model_number or '',
+        'serial_number': u.serial_number or '',
+        'description': u.description or '',
+        'price': float(u.price) if u.price is not None else None,
+        'image': _primary_image(u),
+        'status': u.status,
+        # Reused by the shared picker's "in stock"/"special order" badge -
+        # a unit isn't restocked, but "Available" maps onto the same idea.
+        'stock': 1 if u.status == 'Available' else 0,
+    } for u in rows]}
+
+
 @inventory_bp.route('/add', methods=['GET', 'POST'])
 @login_required
 def add():
