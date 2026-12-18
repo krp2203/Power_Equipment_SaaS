@@ -194,6 +194,11 @@ def search_parts():
         'manufacturer': p.manufacturer or '',
         'description': p.description or '',
         'price': float(effective_unit_price(p)),
+        # What the dealer pays the vendor - distinct from 'price' (the sell
+        # price) above. None when no dealer cost is on file for this part,
+        # so callers (e.g. the PO line-item form) can tell "zero" apart from
+        # "not set" and flag it instead of silently filling in $0.00.
+        'dealer_cost': float(p.dealer_cost) if p.dealer_cost is not None else None,
         'stock': p.stock_on_hand or 0,
     } for p in rows]}
 

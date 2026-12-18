@@ -289,6 +289,27 @@ def delete_po_line(po_id, line_id):
     return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
 
 
+@purchasing_bp.route('/pos/<int:po_id>/line/<int:line_id>/cost', methods=['POST'])
+@login_required
+def update_po_line_cost(po_id, line_id):
+    po = PurchaseOrder.query.filter_by(id=po_id, organization_id=g.current_org.id).first_or_404()
+    line = PurchaseOrderLineItem.query.filter_by(id=line_id, purchase_order_id=po.id).first_or_404()
+    if po.status == 'received':
+        flash("Can't edit costs on a fully received purchase order.", "danger")
+        return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+    raw = request.form.get('unit_cost', '').strip()
+    try:
+        line.unit_cost = Decimal(raw) if raw else None
+    except InvalidOperation:
+        flash("Unit cost must be a number.", "danger")
+        return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+    db.session.commit()
+    flash("Unit cost updated.", "success")
+    return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+
 @purchasing_bp.route('/pos/<int:po_id>/mark-ordered', methods=['POST'])
 @login_required
 def mark_ordered(po_id):
