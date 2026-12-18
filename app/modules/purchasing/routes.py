@@ -211,6 +211,40 @@ def view_purchase_order(po_id):
     return render_template('purchasing/po_detail.html', po=po, merch_subtotal=merch_subtotal)
 
 
+@purchasing_bp.route('/pos/<int:po_id>/delete', methods=['POST'])
+@login_required
+def delete_purchase_order(po_id):
+    po = PurchaseOrder.query.filter_by(id=po_id, organization_id=g.current_org.id).first_or_404()
+    if po.status != 'draft':
+        flash("Only draft purchase orders can be deleted - once it's ordered, use the line Remove buttons instead.", "danger")
+        return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+    po_number = po.po_number
+    db.session.delete(po)
+    db.session.commit()
+    flash(f"Purchase Order #{po_number} deleted.", "success")
+    return redirect(url_for('purchasing.purchase_orders'))
+
+
+@purchasing_bp.route('/pos/<int:po_id>/email', methods=['POST'])
+@login_required
+def email_purchase_order(po_id):
+    from app.core.email import send_purchase_order_email
+
+    po = PurchaseOrder.query.filter_by(id=po_id, organization_id=g.current_org.id).first_or_404()
+    recipient = request.form.get('recipient_email', '').strip() or po.vendor.email
+
+    if not recipient:
+        flash("No email address on file for this vendor. Enter one to send.", "danger")
+        return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+    if send_purchase_order_email(po, recipient, g.current_org):
+        flash(f"Purchase Order #{po.po_number} emailed to {recipient}.", "success")
+    else:
+        flash(f"Could not send the email to {recipient}. Check the mail configuration and try again.", "danger")
+
+    return redirect(url_for('purchasing.view_purchase_order', po_id=po.id))
+
+
 @purchasing_bp.route('/pos/<int:po_id>/shipping', methods=['POST'])
 @login_required
 def update_po_shipping(po_id):
