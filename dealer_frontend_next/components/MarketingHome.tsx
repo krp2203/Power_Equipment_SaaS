@@ -3,10 +3,11 @@
 // app/page.tsx detects the Master org (config.slug === 'demo'). Never
 // shown on any real dealer's own subdomain/custom domain.
 //
-// Screenshots: hero + parts listing are real captures of Pennsburg Power
-// Equipment's live public site; the admin dashboard shot is Ken's Mowers'
-// (Kenneth's own org, chosen specifically to avoid showing a third party's
-// internal admin screen) - all three in public/marketing/.
+// Screenshots are all real captures of Ken's Mowers (Kenneth's own org) -
+// deliberately not Pennsburg's: the live "See it in action" link below
+// points there instead, but Kenneth didn't want a third party's actual
+// site standing in as this page's own product screenshots. All three
+// images live in public/site-assets/.
 
 // Real dealer sites to showcase as live proof - only ones Kenneth's
 // explicitly OK naming publicly here. Add more as they come online;
@@ -92,8 +93,8 @@ export default function MarketingHome() {
             {/* Hero screenshot */}
             <section className="max-w-5xl mx-auto px-4 -mt-10 mb-16">
                 <img
-                    src="/site-assets/pennsburg-homepage.png"
-                    alt="Pennsburg Power Equipment's dealer homepage, built on this platform"
+                    src="/site-assets/kens-mowers-homepage.webp"
+                    alt="Ken's Mowers' dealer homepage, built on this platform"
                     className="w-full rounded-xl border shadow-lg"
                 />
             </section>
@@ -116,8 +117,8 @@ export default function MarketingHome() {
             <section className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                     <img
-                        src="/site-assets/pennsburg-inventory.webp"
-                        alt="Pennsburg Power Equipment's public inventory listing"
+                        src="/site-assets/kens-mowers-inventory.webp"
+                        alt="Ken's Mowers' public inventory listing"
                         className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
                     />
                     <p className="text-center text-sm text-gray-500 mt-3">Your public inventory, always up to date.</p>
