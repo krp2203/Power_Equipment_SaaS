@@ -92,7 +92,7 @@ export default function MarketingHome() {
             {/* Hero screenshot */}
             <section className="max-w-5xl mx-auto px-4 -mt-10 mb-16">
                 <img
-                    src="/marketing/pennsburg-homepage.png"
+                    src="/site-assets/pennsburg-homepage.png"
                     alt="Pennsburg Power Equipment's dealer homepage, built on this platform"
                     className="w-full rounded-xl border shadow-lg"
                 />
@@ -116,7 +116,7 @@ export default function MarketingHome() {
             <section className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                     <img
-                        src="/marketing/pennsburg-inventory.webp"
+                        src="/site-assets/pennsburg-inventory.webp"
                         alt="Pennsburg Power Equipment's public inventory listing"
                         className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
                     />
@@ -124,7 +124,7 @@ export default function MarketingHome() {
                 </div>
                 <div>
                     <img
-                        src="/marketing/kens-mowers-admin.png"
+                        src="/site-assets/kens-mowers-admin.png"
                         alt="Ken's Mowers' admin Dealer Control Center dashboard"
                         className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
                     />
