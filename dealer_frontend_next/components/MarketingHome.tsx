@@ -33,6 +33,11 @@ const EXAMPLE_SITES = [
         url: 'https://pennsburgpowerequipment.com/',
         text: 'Sales, parts, service, and rentals - all on one site.',
     },
+    {
+        name: "Ken's Mowers",
+        url: 'https://kens-mowers.bentcrankshaft.com/',
+        text: 'Full inventory, parts lookup, and online ordering built right in.',
+    },
 ];
 
 // Included cards first, add-ons after - rendered in this literal order
