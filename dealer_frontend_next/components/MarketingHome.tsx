@@ -193,13 +193,14 @@ export default function MarketingHome() {
                 <div className="max-w-3xl mx-auto px-4 py-16 text-center">
                     <h2 className={`${montserrat.className} font-bold text-3xl mb-4`}>Simple, upfront pricing</h2>
                     <div className="bg-white border rounded-2xl shadow-sm p-10 inline-block">
+                        <div className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-1">Starting at</div>
                         <div className="text-5xl font-black mb-1">$49<span className="text-xl font-medium text-gray-500">/mo</span></div>
                         <div className="text-gray-500 mb-6">+ a one-time $199 setup fee</div>
                         <ul className="text-left text-gray-700 space-y-2 mb-8">
-                            <li>✓ Full platform access - inventory, POS, purchasing, service, marketing</li>
-                            <li>✓ Your own branded public website</li>
-                            <li>✓ 30-day free trial, cancel anytime before it ends</li>
-                            <li>✓ No charge today - billed automatically when your trial ends</li>
+                            <li>✓ Inventory, your own branded website, and website banners - included</li>
+                            <li>✓ Point of Sale and Rentals available as add-ons (see above)</li>
+                            <li>✓ 30-day free trial with every add-on unlocked, so you can try it all before deciding what to keep</li>
+                            <li>✓ No charge today - billed automatically for whatever you keep when your trial ends</li>
                         </ul>
                         <a
                             href="/auth/signup"
