@@ -44,11 +44,13 @@ const FEATURES = [
         icon: '💳',
         title: 'Point of Sale',
         text: 'Ring up counter sales, pull from real-time stock, and keep service tickets and invoices connected to the same inventory - nothing to reconcile by hand at the end of the day.',
+        addon: true,
     },
     {
         icon: '🚚',
         title: 'Purchasing & Vendors',
         text: 'Build purchase orders from your vendors, receive shipments against them, and watch stock levels update automatically - special orders from a sale or service ticket drop onto the right PO on their own.',
+        addon: true,
     },
     {
         icon: '📣',
@@ -59,6 +61,13 @@ const FEATURES = [
         icon: '🔧',
         title: 'Service Tickets & Cases',
         text: 'Track repairs from intake to pickup, log labor and parts used, and keep a full history tied to the customer and the unit - not scattered across sticky notes and spreadsheets.',
+        addon: true,
+    },
+    {
+        icon: '🚜',
+        title: 'Equipment Rentals',
+        text: 'List rental equipment with hourly/daily/weekly rates and deposits, and let customers request a time right from your site - no separate rental booking tool to juggle.',
+        addon: true,
     },
     {
         icon: '🌐',
@@ -120,13 +129,21 @@ export default function MarketingHome() {
                 <h2 className={`${montserrat.className} font-bold text-3xl text-center mb-12`}>Everything, actually connected</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     {FEATURES.map((f) => (
-                        <div key={f.title} className="border rounded-xl p-6">
+                        <div key={f.title} className="border rounded-xl p-6 relative">
+                            {f.addon && (
+                                <span className="absolute top-4 right-4 text-xs font-bold text-[#C24E03] bg-orange-50 border border-orange-200 rounded-full px-2 py-0.5">
+                                    Add-on
+                                </span>
+                            )}
                             <div className="text-3xl mb-3">{f.icon}</div>
                             <h3 className={`${montserrat.className} font-bold text-lg mb-2`}>{f.title}</h3>
                             <p className="text-gray-600 text-sm">{f.text}</p>
                         </div>
                     ))}
                 </div>
+                <p className="text-center text-sm text-gray-400 mt-6">
+                    &ldquo;Add-on&rdquo; features aren&apos;t included in the base plan - ask about pricing when you sign up.
+                </p>
             </section>
 
             {/* Product screenshots */}
