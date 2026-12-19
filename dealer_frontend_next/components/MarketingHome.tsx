@@ -44,25 +44,13 @@ const FEATURES = [
     {
         icon: '💳',
         title: 'Point of Sale',
-        text: 'Ring up counter sales, pull from real-time stock, and keep service tickets and invoices connected to the same inventory - nothing to reconcile by hand at the end of the day.',
-        addon: true,
-    },
-    {
-        icon: '🚚',
-        title: 'Purchasing & Vendors',
-        text: 'Build purchase orders from your vendors, receive shipments against them, and watch stock levels update automatically - special orders from a sale or service ticket drop onto the right PO on their own.',
+        text: 'Ring up counter sales and invoice customers, manage purchasing and vendor relationships, and track service tickets from intake to pickup - one connected system covering sales, purchasing, and service, not four separate tools to reconcile by hand.',
         addon: true,
     },
     {
         icon: '📣',
         title: 'Marketing, Built In',
         text: "Turn any part or whole good you already have in inventory into a Facebook post or a homepage banner ad in a couple of clicks - no re-uploading photos, no separate tools to manage.",
-    },
-    {
-        icon: '🔧',
-        title: 'Service Tickets & Cases',
-        text: 'Track repairs from intake to pickup, log labor and parts used, and keep a full history tied to the customer and the unit - not scattered across sticky notes and spreadsheets.',
-        addon: true,
     },
     {
         icon: '🚜',
