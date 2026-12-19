@@ -76,8 +76,8 @@ export default function MarketingHome() {
                 by mistake, and for super-admin access (org 1 IS the
                 super-admin tenant, logging in here is how that's reached). */}
             <div className="bg-[#13171B] text-gray-300 text-sm">
-                <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
-                    <img src="/dealerdeck/dealerdeck-logo-dark-transparent.svg" alt="DealerDeck" className="h-7" />
+                <div className="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+                    <img src="/dealerdeck/dealerdeck-logo-dark-transparent.svg" alt="DealerDeck" className="h-12" />
                     <a href="/auth/login" className="hover:text-white transition-colors">Log In</a>
                 </div>
             </div>
