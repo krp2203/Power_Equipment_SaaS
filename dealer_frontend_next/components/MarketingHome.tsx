@@ -149,20 +149,24 @@ export default function MarketingHome() {
             {/* Product screenshots */}
             <section className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                    <img
-                        src="/site-assets/kens-mowers-inventory.webp"
-                        alt="Ken's Mowers' public inventory listing"
-                        className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
-                    />
-                    <p className="text-center text-sm text-gray-500 mt-3">Your public inventory, always up to date.</p>
+                    <a href="/site-assets/kens-mowers-inventory.webp" target="_blank" rel="noopener noreferrer" className="block cursor-zoom-in">
+                        <img
+                            src="/site-assets/kens-mowers-inventory.webp"
+                            alt="Ken's Mowers' public inventory listing"
+                            className="w-full rounded-xl border shadow-sm bg-gray-50"
+                        />
+                    </a>
+                    <p className="text-center text-sm text-gray-500 mt-3">Your public inventory, always up to date. <span className="text-gray-400">(click to enlarge)</span></p>
                 </div>
                 <div>
-                    <img
-                        src="/site-assets/kens-mowers-admin.png"
-                        alt="Ken's Mowers' admin Dealer Control Center dashboard"
-                        className="w-full aspect-video object-cover object-top rounded-xl border shadow-sm"
-                    />
-                    <p className="text-center text-sm text-gray-500 mt-3">The same dashboard dealers run their whole business from.</p>
+                    <a href="/site-assets/kens-mowers-admin.png" target="_blank" rel="noopener noreferrer" className="block cursor-zoom-in">
+                        <img
+                            src="/site-assets/kens-mowers-admin.png"
+                            alt="Ken's Mowers' admin Dealer Control Center dashboard"
+                            className="w-full rounded-xl border shadow-sm bg-gray-50"
+                        />
+                    </a>
+                    <p className="text-center text-sm text-gray-500 mt-3">The same dashboard dealers run their whole business from. <span className="text-gray-400">(click to enlarge)</span></p>
                 </div>
             </section>
 
