@@ -17,6 +17,7 @@
 // images live in public/site-assets/.
 
 import { Montserrat } from 'next/font/google';
+import LightboxImage from './LightboxImage';
 
 // Scoped to this component only (next/font generates its own CSS class) -
 // doesn't touch the rest of the app's font, which stays Inter per
@@ -149,23 +150,19 @@ export default function MarketingHome() {
             {/* Product screenshots */}
             <section className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                    <a href="/site-assets/kens-mowers-inventory.webp" target="_blank" rel="noopener noreferrer" className="block cursor-zoom-in">
-                        <img
-                            src="/site-assets/kens-mowers-inventory.webp"
-                            alt="Ken's Mowers' public inventory listing"
-                            className="w-full rounded-xl border shadow-sm bg-gray-50"
-                        />
-                    </a>
+                    <LightboxImage
+                        src="/site-assets/kens-mowers-inventory.webp"
+                        alt="Ken's Mowers' public inventory listing"
+                        className="w-full rounded-xl border shadow-sm bg-gray-50"
+                    />
                     <p className="text-center text-sm text-gray-500 mt-3">Your public inventory, always up to date. <span className="text-gray-400">(click to enlarge)</span></p>
                 </div>
                 <div>
-                    <a href="/site-assets/kens-mowers-admin.png" target="_blank" rel="noopener noreferrer" className="block cursor-zoom-in">
-                        <img
-                            src="/site-assets/kens-mowers-admin.png"
-                            alt="Ken's Mowers' admin Dealer Control Center dashboard"
-                            className="w-full rounded-xl border shadow-sm bg-gray-50"
-                        />
-                    </a>
+                    <LightboxImage
+                        src="/site-assets/kens-mowers-admin.png"
+                        alt="Ken's Mowers' admin Dealer Control Center dashboard"
+                        className="w-full rounded-xl border shadow-sm bg-gray-50"
+                    />
                     <p className="text-center text-sm text-gray-500 mt-3">The same dashboard dealers run their whole business from. <span className="text-gray-400">(click to enlarge)</span></p>
                 </div>
             </section>
