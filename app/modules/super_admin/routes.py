@@ -402,11 +402,17 @@ def update_modules(org_id):
     if changes:
         current_app.logger.info(f"Updating modules for Org {org_id}: {', '.join(changes)}")
         org.modules = current_modules
-        
+
+        from app.core.billing_service import compute_monthly_price
+        org.monthly_price = compute_monthly_price(current_modules)
+        if org.subscription_id:
+            from app.integrations.square_payments import SquarePaymentService
+            SquarePaymentService().update_subscription_price(org.subscription_id, org.monthly_price)
+
         # Force SQLAlchemy to see the change in the JSON field
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(org, "modules")
-        
+
         db.session.commit()
         flash(f"Modules updated for {org.name}.", "success")
     else:
@@ -445,11 +451,17 @@ def update_modules_ajax(org_id):
 
     org.modules = modules
 
+    from app.core.billing_service import compute_monthly_price
+    org.monthly_price = compute_monthly_price(modules)
+    if org.subscription_id:
+        from app.integrations.square_payments import SquarePaymentService
+        SquarePaymentService().update_subscription_price(org.subscription_id, org.monthly_price)
+
     from sqlalchemy.orm.attributes import flag_modified
     flag_modified(org, "modules")
-    
+
     db.session.commit()
-    
+
     return jsonify({"success": True})
 
 @super_admin_bp.route('/tenants/<int:org_id>/update-price', methods=['POST'])

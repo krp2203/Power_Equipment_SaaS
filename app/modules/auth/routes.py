@@ -339,17 +339,25 @@ def signup():
             # fee, which rides along separately since a subscription object
             # can't carry a one-time charge).
             from app.core.models import Organization, User
-            from app.core.billing_service import start_trial_with_card, ActivationError
+            from app.core.billing_service import start_trial_with_card, compute_monthly_price, ActivationError
             from werkzeug.security import generate_password_hash
             from datetime import datetime, timedelta
 
             trial_ends_at = datetime.utcnow() + timedelta(days=30)
 
+            # Everything on for the trial except facebook - that one's still
+            # in development with only a one-site license, so it can't
+            # actually be turned on for a new signup regardless of price
+            # (see billing_service.ADDON_MONTHLY_CENTS for what each of
+            # these costs once the trial converts).
+            trial_modules = {'pos': True, 'rental': True, 'marketing': True, 'ari': True, 'facebook': False}
+
             org = Organization(
                 name=form.org_name.data,
                 slug=form.subdomain.data.lower(),
                 custom_domain=form.custom_domain.data.lower() if form.custom_domain.data else None,
-                modules={'facebook': False, 'ari': False},
+                modules=trial_modules,
+                monthly_price=compute_monthly_price(trial_modules),
                 subscription_status='trial',
                 trial_ends_at=trial_ends_at,
                 plan_type='base'

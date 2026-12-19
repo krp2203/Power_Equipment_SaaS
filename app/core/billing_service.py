@@ -9,6 +9,31 @@ from datetime import date
 SETUP_FEE_CENTS = 19900   # $199.00 one-time
 DEFAULT_MONTHLY_CENTS = 4900  # $49.00/mo, unless the org has a custom monthly_price
 
+# Per-module add-on pricing, on top of DEFAULT_MONTHLY_CENTS. 'pos' bundles
+# Point of Sale + Purchasing + Service Tickets - they share a single
+# org.modules flag end to end (require_pos_module guards all three
+# blueprints together), so there's one price for all three, not three
+# separate ones. 'marketing' and 'ari' are intentionally absent (free
+# add-ons for now) - add a line here if that changes. 'facebook' is priced
+# even though it's not generally available yet (still in development,
+# one-site license only) - compute_monthly_price doesn't know or care
+# about availability, only org.modules; the signup flow below is what
+# actually keeps facebook off for new trials.
+ADDON_MONTHLY_CENTS = {
+    'pos': 4900,
+    'rental': 2000,
+    'facebook': 2000,
+}
+
+
+def compute_monthly_price(modules):
+    """The correct monthly_price (cents) for an org given its current
+    org.modules dict - base plan plus whichever priced add-ons are on."""
+    modules = modules or {}
+    return DEFAULT_MONTHLY_CENTS + sum(
+        price for key, price in ADDON_MONTHLY_CENTS.items() if modules.get(key)
+    )
+
 
 class ActivationError(Exception):
     """Raised when starting a paid plan fails; message is safe to flash to the user."""
