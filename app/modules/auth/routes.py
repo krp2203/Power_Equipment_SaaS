@@ -345,12 +345,19 @@ def signup():
 
             trial_ends_at = datetime.utcnow() + timedelta(days=30)
 
-            # Everything on for the trial except facebook - that one's still
-            # in development with only a one-site license, so it can't
-            # actually be turned on for a new signup regardless of price
-            # (see billing_service.ADDON_MONTHLY_CENTS for what each of
-            # these costs once the trial converts).
-            trial_modules = {'pos': True, 'rental': True, 'marketing': True, 'ari': True, 'facebook': False}
+            # Pre-checked opt-out add-ons (form.want_pos/want_rental default
+            # True) - marketing/ari are free, so always on. Facebook is
+            # never offered here regardless of what's submitted - it's
+            # still in development with only a one-site license, so it
+            # can't actually be turned on for a new signup (see
+            # billing_service.ADDON_MONTHLY_CENTS for what each costs).
+            trial_modules = {
+                'pos': form.want_pos.data,
+                'rental': form.want_rental.data,
+                'marketing': True,
+                'ari': True,
+                'facebook': False,
+            }
 
             org = Organization(
                 name=form.org_name.data,

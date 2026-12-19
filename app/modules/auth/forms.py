@@ -1,5 +1,5 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField, PasswordField, SubmitField
+from wtforms import StringField, PasswordField, SubmitField, BooleanField
 from wtforms.validators import DataRequired, Email, Length, EqualTo
 
 class LoginForm(FlaskForm):
@@ -44,6 +44,16 @@ class SignupForm(FlaskForm):
     email = StringField('Email Address', validators=[DataRequired(), Email()])
     password = PasswordField('Password', validators=[DataRequired(), Length(min=8)])
     confirm_password = PasswordField('Confirm Password', validators=[DataRequired(), EqualTo('password')])
+
+    # Pre-checked, opt-out add-ons - every trial still gets everything by
+    # default (so prospects don't under-select out of price-caution and
+    # miss a feature they'd have loved), but they can see and uncheck one
+    # they already know they don't want. Facebook isn't offered here at
+    # all - still in development, one-site license only (see
+    # billing_service.ADDON_MONTHLY_CENTS) - and marketing/ari have no
+    # price, so there's no choice to make for those.
+    want_pos = BooleanField('Point of Sale (+$49/mo) - sales, purchasing, service tickets', default=True)
+    want_rental = BooleanField('Equipment Rentals (+$20/mo)', default=True)
 
     submit = SubmitField('Start Free Trial')
 
