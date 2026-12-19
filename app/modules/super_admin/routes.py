@@ -404,17 +404,28 @@ def update_modules(org_id):
         org.modules = current_modules
 
         from app.core.billing_service import compute_monthly_price
-        org.monthly_price = compute_monthly_price(current_modules)
+        new_price = compute_monthly_price(current_modules)
+        price_synced = True
         if org.subscription_id:
             from app.integrations.square_payments import SquarePaymentService
-            SquarePaymentService().update_subscription_price(org.subscription_id, org.monthly_price)
+            price_synced = SquarePaymentService().update_subscription_price(org.subscription_id, new_price)
+        # Only move monthly_price if Square actually confirmed the new price
+        # (or there's no live subscription to diverge from) - otherwise our
+        # DB would say one price while the dealer's real subscription still
+        # bills the old one, with nothing telling staff to follow up.
+        if price_synced:
+            org.monthly_price = new_price
 
         # Force SQLAlchemy to see the change in the JSON field
         from sqlalchemy.orm.attributes import flag_modified
         flag_modified(org, "modules")
 
         db.session.commit()
-        flash(f"Modules updated for {org.name}.", "success")
+        if price_synced:
+            flash(f"Modules updated for {org.name}.", "success")
+        else:
+            current_app.logger.warning(f"Org {org_id}: modules updated but Square subscription price push failed - monthly_price left at ${org.monthly_price/100:.2f}, Square subscription {org.subscription_id} still bills the old amount.")
+            flash(f"Modules updated for {org.name}, but the price change could not be pushed to Square - their subscription still bills the old amount (${org.monthly_price/100:.2f}/mo). Try again or contact support.", "warning")
     else:
         # If no changes were detected, it might be because the form was submitted 
         # but nothing was toggled. We still flash to show we processed it.
@@ -452,17 +463,32 @@ def update_modules_ajax(org_id):
     org.modules = modules
 
     from app.core.billing_service import compute_monthly_price
-    org.monthly_price = compute_monthly_price(modules)
+    new_price = compute_monthly_price(modules)
+    price_synced = True
     if org.subscription_id:
         from app.integrations.square_payments import SquarePaymentService
-        SquarePaymentService().update_subscription_price(org.subscription_id, org.monthly_price)
+        price_synced = SquarePaymentService().update_subscription_price(org.subscription_id, new_price)
+    # Only move monthly_price if Square actually confirmed the new price (or
+    # there's no live subscription to diverge from) - see update_modules
+    # above for why: otherwise our DB and the dealer's real subscription
+    # would silently disagree on price.
+    if price_synced:
+        org.monthly_price = new_price
 
     from sqlalchemy.orm.attributes import flag_modified
     flag_modified(org, "modules")
 
     db.session.commit()
 
-    return jsonify({"success": True})
+    if not price_synced:
+        current_app.logger.warning(f"Org {org_id}: modules updated but Square subscription price push failed - monthly_price left at ${org.monthly_price/100:.2f}, Square subscription {org.subscription_id} still bills the old amount.")
+        return jsonify({
+            "success": True,
+            "price_synced": False,
+            "warning": f"Modules updated, but the price change could not be pushed to Square - the subscription still bills ${org.monthly_price/100:.2f}/mo. Try again or contact support.",
+        })
+
+    return jsonify({"success": True, "price_synced": True})
 
 @super_admin_bp.route('/tenants/<int:org_id>/update-price', methods=['POST'])
 @login_required
