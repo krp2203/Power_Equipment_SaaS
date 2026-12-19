@@ -35,11 +35,24 @@ const EXAMPLE_SITES = [
     },
 ];
 
+// Included cards first, add-ons after - rendered in this literal order
+// (not sorted at render time) so the split in the array matches the split
+// on the page.
 const FEATURES = [
     {
         icon: '📦',
         title: 'Parts & Whole-Goods Inventory',
         text: "Track every part and unit in one place. Customers search by manufacturer, part number, or keyword right from your public site - no more phone tag for 'do you have this in stock?'",
+    },
+    {
+        icon: '🖼️',
+        title: 'Website Banners',
+        text: "Turn any part or whole good you already have in inventory into a homepage banner ad in a couple of clicks - no re-uploading photos, no separate tools to manage.",
+    },
+    {
+        icon: '🌐',
+        title: 'Your Own Branded Website',
+        text: "A real public website at your own domain - inventory, parts lookup, financing, rentals, service - that updates itself as your back-office data changes, not a second system to keep in sync.",
     },
     {
         icon: '💳',
@@ -48,20 +61,17 @@ const FEATURES = [
         addon: true,
     },
     {
-        icon: '📣',
-        title: 'Marketing, Built In',
-        text: "Turn any part or whole good you already have in inventory into a Facebook post or a homepage banner ad in a couple of clicks - no re-uploading photos, no separate tools to manage.",
-    },
-    {
         icon: '🚜',
         title: 'Equipment Rentals',
         text: 'List rental equipment with hourly/daily/weekly rates and deposits, and let customers request a time right from your site - no separate rental booking tool to juggle.',
         addon: true,
     },
     {
-        icon: '🌐',
-        title: 'Your Own Branded Website',
-        text: "A real public website at your own domain - inventory, parts lookup, financing, rentals, service - that updates itself as your back-office data changes, not a second system to keep in sync.",
+        icon: '👍',
+        title: 'Facebook Posting',
+        text: "Post that same inventory straight to your Facebook page too, one click, no re-uploading. Still in development - limited availability right now.",
+        addon: true,
+        comingSoon: true,
     },
 ];
 
@@ -119,11 +129,12 @@ export default function MarketingHome() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                     {FEATURES.map((f) => (
                         <div key={f.title} className="border rounded-xl p-6 relative">
-                            {f.addon && (
-                                <span className="absolute top-4 right-4 text-xs font-bold text-[#C24E03] bg-orange-50 border border-orange-200 rounded-full px-2 py-0.5">
-                                    Add-on
-                                </span>
-                            )}
+                            <span className={`absolute top-4 right-4 text-xs font-bold rounded-full px-2 py-0.5 border ${f.addon
+                                ? 'text-[#C24E03] bg-orange-50 border-orange-200'
+                                : 'text-green-700 bg-green-50 border-green-200'
+                                }`}>
+                                {f.addon && f.comingSoon ? 'Add-on · Coming Soon' : f.addon ? 'Add-on' : 'Included'}
+                            </span>
                             <div className="text-3xl mb-3">{f.icon}</div>
                             <h3 className={`${montserrat.className} font-bold text-lg mb-2`}>{f.title}</h3>
                             <p className="text-gray-600 text-sm">{f.text}</p>
@@ -132,6 +143,7 @@ export default function MarketingHome() {
                 </div>
                 <p className="text-center text-sm text-gray-400 mt-6">
                     &ldquo;Add-on&rdquo; features aren&apos;t included in the base plan - ask about pricing when you sign up.
+                    &ldquo;Coming Soon&rdquo; features aren&apos;t generally available yet.
                 </p>
             </section>
 
