@@ -7,7 +7,7 @@ from app.core.extensions import db
 from app.core.models import (Unit, UnitComponent, Customer, ServiceTicket,
                              InvoiceLineItem, PurchaseOrderLineItem)
 
-TYPES = ['Mower', 'Zero-Turn', 'Tractor', 'Chainsaw', 'Trimmer', 'Blower', 'Edger',
+TYPES = ['Mower', 'Zero-Turn', 'Tractor', 'Auger', 'Chainsaw', 'Trimmer', 'Blower', 'Edger',
          'Generator', 'Pressure Washer', 'Snow Blower', 'Tiller', 'Other']
 
 COMPONENT_TYPES = ['Engine', 'Transmission', 'Deck', 'PTO', 'Hydraulic Pump',
