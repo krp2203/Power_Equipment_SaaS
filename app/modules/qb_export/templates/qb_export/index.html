@@ -4,14 +4,16 @@
 <div class="container-fluid py-4">
     <h1><i class="bi bi-download me-2"></i>QuickBooks Export</h1>
     <p class="text-muted">Download a batch file to import into QuickBooks - not a live sync. Each section
-        defaults to everything not yet exported; use the date range to re-export a specific period instead.</p>
+        exports whatever's not yet exported, up to the batch size below; use the date range to re-export a
+        specific period instead.</p>
 
     {% macro export_card(title, icon, route, pending, date_field_label) %}
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-transparent fw-bold py-3"><i class="bi {{ icon }} me-2"></i>{{ title }}</div>
         <div class="card-body">
             <p class="mb-3"><strong>{{ pending }}</strong> not yet exported.</p>
-            <form method="POST" action="{{ url_for(route) }}" class="row g-2 align-items-end">
+            <form method="POST" action="{{ url_for(route) }}" class="row g-2 align-items-end"
+                  onsubmit="setTimeout(function () { window.location.reload(); }, 1500);">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                 <div class="col-sm-3">
                     <label class="form-label small text-muted">{{ date_field_label }} since (optional)</label>
@@ -22,8 +24,8 @@
                     <input type="date" name="until" class="form-control form-control-sm">
                 </div>
                 <div class="col-sm-2">
-                    <label class="form-label small text-muted">Sample size (optional)</label>
-                    <input type="number" name="limit" min="1" placeholder="e.g. 10" class="form-control form-control-sm">
+                    <label class="form-label small text-muted">Batch size</label>
+                    <input type="number" name="limit" min="1" value="1000" class="form-control form-control-sm">
                 </div>
                 <div class="col-sm-4 d-flex gap-2">
                     <button type="submit" name="format" value="csv" class="btn btn-sm btn-primary flex-fill">QuickBooks Online (CSV)</button>
@@ -37,12 +39,11 @@
                 </div>
             </form>
             <div class="form-text mt-2">
-                Leaving dates/sample size blank exports everything not yet exported. "Sample size" pulls just
-                the first N records regardless of date - useful for a small test batch when records don't have
-                a meaningful date to filter on (e.g. a whole parts catalog bulk-imported on one day). A sample
-                this small also avoids QuickBooks Desktop's "Not enough disk space or too many records exist"
-                error, which despite its wording is usually really about importing too many records at once,
-                not disk space.
+                Exports at most "Batch size" records at a time (1,000 by default) - if there's a bigger backlog,
+                download again to work through the rest in the same safe chunks. QuickBooks Desktop can fail
+                with "Not enough disk space or too many records exist" on a batch that's too big - despite the
+                wording, that's really about record count, not disk space, and a smaller batch size here fixes
+                it. Lower it further (even down to a handful) while you're first testing an import.
             </div>
         </div>
     </div>

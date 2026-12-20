@@ -37,22 +37,29 @@ def _date_range_filter(query, date_column):
     return query
 
 
+# QuickBooks Desktop's IIF importer confirmed (via a real test import) to
+# choke on a batch this large ("Not enough disk space or too many records
+# exist" - a notoriously misleading error that's really about record
+# count here, not disk space): ~94k records / 5.1MB failed outright, 5
+# records / 641 bytes imported instantly. Default every export to a
+# batch no bigger than this unless a dealer explicitly asks for more -
+# clicking Download repeatedly then naturally works through a large
+# backlog in safe chunks instead of ever generating one giant file.
+DEFAULT_BATCH_SIZE = 1000
+
+
 def _apply_limit(query):
-    """An explicit 'just the first N' sample - independent of date range,
-    since a date range is useless for picking a small test batch out of
-    records that were all touched on the same day (e.g. a single bulk
-    parts import). Also doubles as a safety cap: QuickBooks Desktop's IIF
-    importer can choke on a very large single batch ("Not enough disk
-    space or too many records exist" - a notoriously misleading error
-    that's often really about record count, not disk space), so a sample
-    this small also sidesteps that."""
+    """Caps the batch at an explicit 'Batch size' field if given, else the
+    safe default above - independent of date range, since a date range is
+    useless for picking a small batch out of records that were all
+    touched on the same day (e.g. a single bulk parts import)."""
     raw = request.form.get('limit', '').strip()
-    if not raw:
-        return query
-    try:
-        n = int(raw)
-    except ValueError:
-        return query
+    n = DEFAULT_BATCH_SIZE
+    if raw:
+        try:
+            n = int(raw)
+        except ValueError:
+            pass
     return query.limit(max(1, n))
 
 
@@ -101,7 +108,11 @@ def export_invoices():
     now = datetime.utcnow()
     _mark_exported(invoices, now)
 
-    flash(f'Exported {len(invoices)} invoice(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
+    remaining = Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None).filter(Invoice.status != 'void').count()
+    msg = f'Exported {len(invoices)} invoice(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    if remaining:
+        msg += f' {remaining} still pending - download again to continue.'
+    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"invoices-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -132,7 +143,11 @@ def export_customers():
     now = datetime.utcnow()
     _mark_exported(customers, now)
 
-    flash(f'Exported {len(customers)} customer(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
+    remaining = Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
+    msg = f'Exported {len(customers)} customer(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    if remaining:
+        msg += f' {remaining} still pending - download again to continue.'
+    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"customers-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -165,6 +180,10 @@ def export_parts():
     now = datetime.utcnow()
     _mark_exported(parts, now)
 
-    flash(f'Exported {len(parts)} part(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
+    remaining = PartInventory.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
+    msg = f'Exported {len(parts)} part(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    if remaining:
+        msg += f' {remaining} still pending - download again to continue.'
+    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"parts-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
