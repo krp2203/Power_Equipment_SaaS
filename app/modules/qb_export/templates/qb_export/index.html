@@ -13,20 +13,37 @@
             <p class="mb-3"><strong>{{ pending }}</strong> not yet exported.</p>
             <form method="POST" action="{{ url_for(route) }}" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                     <label class="form-label small text-muted">{{ date_field_label }} since (optional)</label>
                     <input type="date" name="since" class="form-control form-control-sm">
                 </div>
-                <div class="col-sm-4">
+                <div class="col-sm-3">
                     <label class="form-label small text-muted">through (optional)</label>
                     <input type="date" name="until" class="form-control form-control-sm">
+                </div>
+                <div class="col-sm-2">
+                    <label class="form-label small text-muted">Sample size (optional)</label>
+                    <input type="number" name="limit" min="1" placeholder="e.g. 10" class="form-control form-control-sm">
                 </div>
                 <div class="col-sm-4 d-flex gap-2">
                     <button type="submit" name="format" value="csv" class="btn btn-sm btn-primary flex-fill">QuickBooks Online (CSV)</button>
                     <button type="submit" name="format" value="iif" class="btn btn-sm btn-outline-primary flex-fill">QuickBooks Desktop (IIF)</button>
                 </div>
+                <div class="col-12">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="test_mode" value="1" id="testMode-{{ route }}">
+                        <label class="form-check-label small" for="testMode-{{ route }}">Test mode - don't mark these as exported (safe to re-run while trying imports out)</label>
+                    </div>
+                </div>
             </form>
-            <div class="form-text mt-2">Leaving both dates blank exports everything not yet exported and marks it exported when downloaded.</div>
+            <div class="form-text mt-2">
+                Leaving dates/sample size blank exports everything not yet exported. "Sample size" pulls just
+                the first N records regardless of date - useful for a small test batch when records don't have
+                a meaningful date to filter on (e.g. a whole parts catalog bulk-imported on one day). A sample
+                this small also avoids QuickBooks Desktop's "Not enough disk space or too many records exist"
+                error, which despite its wording is usually really about importing too many records at once,
+                not disk space.
+            </div>
         </div>
     </div>
     {% endmacro %}
