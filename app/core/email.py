@@ -2,6 +2,7 @@
 Email sending utilities for the application.
 """
 
+from decimal import Decimal
 from flask import render_template_string, current_app
 from flask_mail import Mail, Message
 from app.core.extensions import mail
@@ -992,11 +993,14 @@ def send_service_ticket_email(ticket, recipient_email, org, kind='update'):
         subject = f"{'Estimate' if is_estimate else 'Service Update'} - Ticket #{ticket.id} from {org.name}"
 
         if is_estimate:
-            # What's been quoted so far - uninvoiced parts/labor on the ticket.
+            # What's been quoted so far - uninvoiced, non-refused parts/labor
+            # on the ticket. Must match the same filter new_service_invoice
+            # actually invoices with, or the estimate quotes something
+            # different from what Generate Invoice would actually bill.
             rows = [(p.description_at_time_of_use or p.part_number, p.quantity, p.cost_at_time_of_use)
-                    for p in ticket.parts_used if not p.invoiced]
+                    for p in ticket.parts_used if not p.invoiced and not p.is_refused]
             rows += [(l.description or 'Labor', l.hours_spent, l.rate_at_time_of_log)
-                     for l in ticket.labor_entries if not l.invoiced]
+                     for l in ticket.labor_entries if not l.invoiced and not l.is_refused]
             body_html = ''.join(
                 f'<tr><td style="padding:8px;border-bottom:1px solid #e5e7eb;">{desc}</td>'
                 f'<td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{qty}</td>'
@@ -1004,7 +1008,7 @@ def send_service_ticket_email(ticket, recipient_email, org, kind='update'):
                 for desc, qty, rate in rows
             )
             body_text = '\n'.join(f"  {qty}x {desc} = ${(qty * rate):.2f}" for desc, qty, rate in rows)
-            total = ticket.total_cost
+            total = sum((qty * rate for _desc, qty, rate in rows), Decimal('0'))
             intro = "Here's the current estimate for your service job."
         else:
             # What's actually been done - repair by repair.

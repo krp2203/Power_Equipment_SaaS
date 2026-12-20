@@ -384,7 +384,7 @@
                     {% if not unassigned_parts and not unassigned_labor and ticket.repairs %}
                     <p class="text-muted small mb-3">Nothing here &mdash; everything on this ticket is assigned to a repair above.</p>
                     {% endif %}
-                    {{ repair_parts_labor(None, unassigned_parts, unassigned_labor, ticket.total_cost) }}
+                    {{ repair_parts_labor(None, unassigned_parts, unassigned_labor, unassigned_subtotal) }}
 
                     {% if uninvoiced_parts or uninvoiced_labor %}
                     <div class="d-grid mt-4">
