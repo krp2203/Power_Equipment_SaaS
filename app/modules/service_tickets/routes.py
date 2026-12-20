@@ -151,6 +151,10 @@ def view(ticket_id):
     # Unassigned" bucket shown alongside ticket.repairs in the template.
     unassigned_parts = [p for p in ticket.parts_used if p.repair_id is None]
     unassigned_labor = [l for l in ticket.labor_entries if l.repair_id is None]
+    unassigned_subtotal = (
+        sum((p.quantity * p.cost_at_time_of_use for p in unassigned_parts), Decimal('0'))
+        + sum((l.hours_spent * l.rate_at_time_of_log for l in unassigned_labor), Decimal('0'))
+    )
 
     # One-hop prefill from the Inventory lookup page's "Attach to Ticket" action.
     prefill_part = None
@@ -166,6 +170,7 @@ def view(ticket_id):
                             technicians=technicians, units=units,
                             uninvoiced_parts=uninvoiced_parts, uninvoiced_labor=uninvoiced_labor,
                             unassigned_parts=unassigned_parts, unassigned_labor=unassigned_labor,
+                            unassigned_subtotal=unassigned_subtotal,
                             prefill_part=prefill_part, prefill_qty=prefill_qty, prefill_part_price=prefill_part_price,
                             can_send_comms=can_send_customer_comms(current_user),
                             can_manage_ticket=can_manage_tickets(current_user, g.current_org_id),
@@ -517,6 +522,7 @@ def add_note(ticket_id):
 
 @service_tickets_bp.route('/<int:ticket_id>/parts/add', methods=['POST'])
 @login_required
+@role_required('service_manager', 'technician')
 def add_part(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
     guard = _reject_if_closed(ticket)
@@ -611,6 +617,7 @@ def add_part(ticket_id):
 
 @service_tickets_bp.route('/<int:ticket_id>/parts/<int:part_id>/delete', methods=['POST'])
 @login_required
+@role_required('service_manager', 'technician')
 def delete_part(ticket_id, part_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
     guard = _reject_if_closed(ticket)
@@ -627,13 +634,22 @@ def delete_part(ticket_id, part_id):
 
     # If this was the last part still on order and the ticket was auto-bumped
     # to "Waiting on Parts" for exactly that reason, revert it rather than
-    # leaving a stale status with nothing actually on order anymore.
+    # leaving a stale status with nothing actually on order anymore - back to
+    # whatever it actually was before that bump (Received or In Progress),
+    # not always a hardcoded 'In Progress'.
     still_on_order = any(p.id != part.id and p.on_order for p in ticket.parts_used)
     if not still_on_order and ticket.status == 'Waiting on Parts':
-        old_status = ticket.status
-        ticket.status = 'In Progress'
-        audit.record_change('ServiceTicket', ticket.id, 'status', old_status, 'In Progress',
+        revert_to = 'In Progress'
+        last_bump = next(
+            (h for h in reversed(_ticket_history(ticket.id))
+             if h.changes.get('field') == 'status' and h.changes.get('new') == 'Waiting on Parts'),
+            None,
+        )
+        if last_bump and last_bump.changes.get('old') in ('Received', 'In Progress'):
+            revert_to = last_bump.changes['old']
+        audit.record_change('ServiceTicket', ticket.id, 'status', ticket.status, revert_to,
                              org_id=g.current_org_id, user_id=current_user.id)
+        ticket.status = revert_to
 
     db.session.commit()
     flash('Part removed.', 'success')
@@ -642,6 +658,7 @@ def delete_part(ticket_id, part_id):
 
 @service_tickets_bp.route('/<int:ticket_id>/labor/add', methods=['POST'])
 @login_required
+@role_required('service_manager', 'technician')
 def add_labor(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
     guard = _reject_if_closed(ticket)
@@ -676,6 +693,7 @@ def add_labor(ticket_id):
 
 @service_tickets_bp.route('/<int:ticket_id>/labor/<int:labor_id>/delete', methods=['POST'])
 @login_required
+@role_required('service_manager', 'technician')
 def delete_labor(ticket_id, labor_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
     guard = _reject_if_closed(ticket)

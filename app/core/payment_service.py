@@ -33,6 +33,12 @@ def record_payment(invoice, method, amount, *, reference=None, tendered_amount=N
     if amount <= 0:
         raise ValueError("Payment amount must be positive")
 
+    remaining = remaining_balance(invoice)
+    if amount > remaining:
+        raise ValueError(
+            f"${amount:.2f} is more than the ${remaining:.2f} remaining on this invoice"
+        )
+
     change_due = None
     if method == 'cash' and tendered_amount not in (None, ''):
         try:

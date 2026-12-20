@@ -8,7 +8,7 @@ from app.core.models import (Customer, Invoice, InvoiceLineItem, ServiceTicket, 
 from app.core.extensions import db
 from app.core.invoicing_service import next_invoice_number, recalculate_invoice_totals
 from app.core.purchasing_service import apply_part_sale, reverse_part_sale
-from app.core import payment_service
+from app.core import payment_service, audit
 from .forms import CustomerForm
 
 
@@ -220,8 +220,11 @@ def new_service_invoice(ticket_id):
         # Invoicing a service ticket means the job is done - close it.
         closed_note = ""
         if ticket.status != 'Closed':
+            old_status = ticket.status
             ticket.status = 'Closed'
             ticket.closed_date = datetime.utcnow()
+            audit.record_change('ServiceTicket', ticket.id, 'status', old_status, 'Closed',
+                                 org_id=org.id, user_id=current_user.id)
             closed_note = f" Service Ticket #{ticket.id} marked Closed."
 
         db.session.commit()
