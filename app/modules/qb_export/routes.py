@@ -37,6 +37,40 @@ def _date_range_filter(query, date_column):
     return query
 
 
+def _apply_limit(query):
+    """An explicit 'just the first N' sample - independent of date range,
+    since a date range is useless for picking a small test batch out of
+    records that were all touched on the same day (e.g. a single bulk
+    parts import). Also doubles as a safety cap: QuickBooks Desktop's IIF
+    importer can choke on a very large single batch ("Not enough disk
+    space or too many records exist" - a notoriously misleading error
+    that's often really about record count, not disk space), so a sample
+    this small also sidesteps that."""
+    raw = request.form.get('limit', '').strip()
+    if not raw:
+        return query
+    try:
+        n = int(raw)
+    except ValueError:
+        return query
+    return query.limit(max(1, n))
+
+
+def _test_mode():
+    return request.form.get('test_mode') == '1'
+
+
+def _mark_exported(records, now):
+    """Skipped entirely in test mode, so trying the export/import process
+    out doesn't consume records from the real 'not yet exported' batch -
+    repeat the same test export as many times as needed."""
+    if _test_mode():
+        return
+    for r in records:
+        r.qb_exported_at = now
+    db.session.commit()
+
+
 @qb_export_bp.route('/invoices', methods=['POST'])
 @login_required
 def export_invoices():
@@ -47,7 +81,7 @@ def export_invoices():
     query = _date_range_filter(base, Invoice.created_at)
     if query is None:
         query = base.filter(Invoice.qb_exported_at.is_(None))
-    invoices = query.order_by(Invoice.invoice_number).all()
+    invoices = _apply_limit(query.order_by(Invoice.invoice_number)).all()
 
     if not invoices:
         flash('No invoices to export.', 'warning')
@@ -65,11 +99,9 @@ def export_invoices():
         mimetype, ext = 'text/csv', 'csv'
 
     now = datetime.utcnow()
-    for inv in invoices:
-        inv.qb_exported_at = now
-    db.session.commit()
+    _mark_exported(invoices, now)
 
-    flash(f'Exported {len(invoices)} invoice(s).', 'success')
+    flash(f'Exported {len(invoices)} invoice(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"invoices-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -84,7 +116,7 @@ def export_customers():
     query = _date_range_filter(base, Customer.created_at)
     if query is None:
         query = base.filter(Customer.qb_exported_at.is_(None))
-    customers = query.order_by(Customer.last_name, Customer.first_name).all()
+    customers = _apply_limit(query.order_by(Customer.last_name, Customer.first_name)).all()
 
     if not customers:
         flash('No customers to export.', 'warning')
@@ -98,11 +130,9 @@ def export_customers():
         mimetype, ext = 'text/csv', 'csv'
 
     now = datetime.utcnow()
-    for c in customers:
-        c.qb_exported_at = now
-    db.session.commit()
+    _mark_exported(customers, now)
 
-    flash(f'Exported {len(customers)} customer(s).', 'success')
+    flash(f'Exported {len(customers)} customer(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"customers-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -117,7 +147,7 @@ def export_parts():
     query = _date_range_filter(base, PartInventory.updated_at)
     if query is None:
         query = base.filter(PartInventory.qb_exported_at.is_(None))
-    parts = query.order_by(PartInventory.part_number).all()
+    parts = _apply_limit(query.order_by(PartInventory.part_number)).all()
 
     if not parts:
         flash('No parts to export.', 'warning')
@@ -133,10 +163,8 @@ def export_parts():
         mimetype, ext = 'text/csv', 'csv'
 
     now = datetime.utcnow()
-    for p in parts:
-        p.qb_exported_at = now
-    db.session.commit()
+    _mark_exported(parts, now)
 
-    flash(f'Exported {len(parts)} part(s).', 'success')
+    flash(f'Exported {len(parts)} part(s){" (test mode - not marked exported)" if _test_mode() else ""}.', 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"parts-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
