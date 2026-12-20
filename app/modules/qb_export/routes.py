@@ -5,7 +5,7 @@ from flask_login import login_required
 
 from . import qb_export_bp
 from app.core.extensions import db
-from app.core.models import Invoice, Customer, PartInventory
+from app.core.models import Invoice, InvoiceLineItem, Customer, PartInventory
 from app.core import qb_csv_export, qb_iif_export
 
 
@@ -18,7 +18,7 @@ def index():
         pending_invoices=Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None)
             .filter(Invoice.status != 'void').count(),
         pending_customers=Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count(),
-        pending_parts=PartInventory.query.filter_by(organization_id=org.id, qb_exported_at=None).count(),
+        pending_parts=_invoiced_parts_query(org.id).filter(PartInventory.qb_exported_at.is_(None)).count(),
     )
 
 
@@ -85,6 +85,27 @@ def _mark_exported(records, now):
     for r in records:
         r.qb_exported_at = now
     db.session.commit()
+
+
+def _invoiced_parts_query(org_id):
+    """Only parts that have actually been sold at least once - not the
+    whole reference catalog. Confirmed the hard way: QuickBooks Pro/
+    Premier hard-caps the combined Item list at 14,500 entries, so
+    exporting an entire 90k+-part catalog as individual QuickBooks Items
+    was never going to work regardless of batch size. A dealer's full
+    catalog is a manufacturer/vendor price list, mostly parts that have
+    never actually been stocked or sold - the set that's actually been
+    invoiced is almost always a small fraction of it and (for any normal
+    dealer) stays comfortably under that ceiling for a very long time."""
+    invoiced_ids = (
+        db.session.query(InvoiceLineItem.part_inventory_id)
+        .join(Invoice, Invoice.id == InvoiceLineItem.invoice_id)
+        .filter(Invoice.organization_id == org_id, Invoice.status != 'void',
+                InvoiceLineItem.part_inventory_id.isnot(None))
+        .distinct()
+    )
+    return PartInventory.query.filter(PartInventory.organization_id == org_id,
+                                       PartInventory.id.in_(invoiced_ids))
 
 
 @qb_export_bp.route('/invoices', methods=['POST'])
@@ -167,7 +188,7 @@ def export_parts():
     org = g.current_org
     fmt = request.form.get('format', 'csv')
 
-    base = PartInventory.query.filter_by(organization_id=org.id)
+    base = _invoiced_parts_query(org.id)
     query = _date_range_filter(base, PartInventory.updated_at)
     if query is None:
         query = base.filter(PartInventory.qb_exported_at.is_(None))
@@ -189,7 +210,7 @@ def export_parts():
     now = datetime.utcnow()
     _mark_exported(parts, now)
 
-    remaining = PartInventory.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
+    remaining = _invoiced_parts_query(org.id).filter(PartInventory.qb_exported_at.is_(None)).count()
     msg = f'Exported {len(parts)} part(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
     if remaining:
         msg += f' {remaining} still pending - download again to continue.'
