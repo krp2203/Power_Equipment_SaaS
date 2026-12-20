@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
         source: '/static/:path*',
         destination: 'http://web:5000/static/:path*', // Proxy Static Assets (Logos)
       },
-      // Exact-match rules for the four POS-epic blueprint roots, which Flask
+      // Exact-match rules for the six blueprint roots below, which Flask
       // requires to end in a trailing slash. Must come before the /admin/:path*
       // wildcard below: that pattern's :path* capture drops trailing slashes when
       // building the destination, so Flask always sees the no-slash form, issues
@@ -43,6 +43,10 @@ const nextConfig: NextConfig = {
       {
         source: '/admin/rental/',
         destination: 'http://web:5000/admin/rental/',
+      },
+      {
+        source: '/admin/qb-export/',
+        destination: 'http://web:5000/admin/qb-export/',
       },
       {
         source: '/admin/:path*',
