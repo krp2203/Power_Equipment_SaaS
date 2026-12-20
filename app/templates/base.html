@@ -156,27 +156,9 @@
                     </li>
                     {% if g.current_org and g.current_org.id != 1 and g.current_org.modules and g.current_org.modules.get('pos') %}
                     <li class="nav-item">
-                        <a class="nav-link {% if 'equipment' in request.endpoint %}active{% endif %}"
-                            href="{{ url_for('equipment.index') }}">
-                            <i class="bi bi-tools me-2"></i>Equipment
+                        <a class="nav-link" href="{{ url_for('pos.hub') }}" target="_blank">
+                            <i class="bi bi-cash-coin me-2"></i>Launch POS
                         </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if 'pos' in request.endpoint or 'service_tickets' in request.endpoint %}active{% endif %}"
-                            href="{{ url_for('pos.hub') }}">
-                            <i class="bi bi-cash-coin me-2"></i>Point of Sale
-                        </a>
-                    </li>
-                    <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle {% if 'purchasing' in request.endpoint %}active{% endif %}"
-                            href="#" id="purchasingDropdown" role="button" data-bs-toggle="dropdown"
-                            aria-expanded="false">
-                            <i class="bi bi-truck me-2"></i>Purchasing
-                        </a>
-                        <ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="purchasingDropdown">
-                            <li><a class="dropdown-item" href="{{ url_for('purchasing.vendors') }}">Vendors</a></li>
-                            <li><a class="dropdown-item" href="{{ url_for('purchasing.purchase_orders') }}">Purchase Orders</a></li>
-                        </ul>
                     </li>
                     {% endif %}
                     {% if g.current_org and g.current_org.id != 1 and g.current_org.modules and g.current_org.modules.get('rental') %}

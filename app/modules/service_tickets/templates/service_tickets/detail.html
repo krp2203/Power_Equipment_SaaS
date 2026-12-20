@@ -1,28 +1,144 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% from "shared/part_picker.html" import part_picker_scripts %}
 {% block title %}Ticket #{{ ticket.id }}{% endblock %}
+
+{% macro status_badge(status) %}
+{% if status in ('Received', 'Estimate') %}<span class="badge bg-secondary align-middle fs-6">{{ status }}</span>
+{% elif status in ('Waiting Approval',) %}<span class="badge bg-warning text-dark align-middle fs-6">{{ status }}</span>
+{% elif status == 'Approved' %}<span class="badge bg-info text-dark align-middle fs-6">{{ status }}</span>
+{% elif status == 'In Progress' %}<span class="badge bg-info text-dark align-middle fs-6">{{ status }}</span>
+{% elif status == 'Waiting on Parts' %}<span class="badge bg-warning text-dark align-middle fs-6">{{ status }}</span>
+{% elif status == 'Ready for Pickup' %}<span class="badge bg-success align-middle fs-6">{{ status }}</span>
+{% else %}<span class="badge bg-dark align-middle fs-6">{{ status }}</span>{% endif %}
+{% endmacro %}
+
+{% macro repair_parts_labor(repair_id, parts, labor, total) %}
+<table class="table table-sm mb-3">
+    <tbody>
+        {% for pu in parts %}
+        <tr class="{{ 'text-muted' if pu.invoiced }}">
+            <td>{{ pu.quantity }}x {{ pu.description_at_time_of_use or pu.part_number }}
+                {% if pu.invoiced %}<span class="badge bg-secondary">Invoiced</span>{% endif %}
+                {% if pu.on_order %}<span class="badge bg-warning text-dark">On order &mdash; PO #{{ pu.po_line_item.purchase_order.po_number }}</span>
+                {% elif pu.po_line_item_id %}<span class="badge bg-success">Special order received</span>{% endif %}</td>
+            <td class="text-end">${{ '%.2f'|format(pu.quantity * pu.cost_at_time_of_use) }}</td>
+            <td class="text-end" style="width:40px;">
+                {% if not pu.invoiced %}
+                <form action="{{ url_for('service_tickets.delete_part', ticket_id=ticket.id, part_id=pu.id) }}" method="POST" onsubmit="return confirm('Remove this part?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button class="btn btn-sm btn-link text-danger p-0"><i class="bi bi-x-circle"></i></button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+        {% for le in labor %}
+        <tr class="{{ 'text-muted' if le.invoiced }}">
+            <td>{{ le.hours_spent }}h &mdash; {{ le.description or 'Labor' }}
+                {% if le.invoiced %}<span class="badge bg-secondary">Invoiced</span>{% endif %}</td>
+            <td class="text-end">${{ '%.2f'|format(le.hours_spent * le.rate_at_time_of_log) }}</td>
+            <td class="text-end">
+                {% if not le.invoiced %}
+                <form action="{{ url_for('service_tickets.delete_labor', ticket_id=ticket.id, labor_id=le.id) }}" method="POST" onsubmit="return confirm('Remove this labor entry?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button class="btn btn-sm btn-link text-danger p-0"><i class="bi bi-x-circle"></i></button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+    {% if parts or labor %}
+    <tfoot><tr class="fw-bold border-top"><td>Subtotal</td><td class="text-end" colspan="2">${{ '%.2f'|format(total) }}</td></tr></tfoot>
+    {% endif %}
+</table>
+{% if can_edit_work and not ticket_closed %}
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card bg-light border-0">
+            <div class="card-body">
+                <h6 class="small text-uppercase text-muted">Add Part</h6>
+                <form action="{{ url_for('service_tickets.add_part', ticket_id=ticket.id) }}" method="POST" class="repair-add-part-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    {% if repair_id %}<input type="hidden" name="repair_id" value="{{ repair_id }}">{% endif %}
+                    <input type="text" class="form-control form-control-sm mb-1 st-part-search" placeholder="Search part # or description…" autocomplete="off">
+                    <input type="hidden" name="part_inventory_id" class="st-part-id">
+                    <div class="small text-success mb-2 d-none st-part-hint"></div>
+                    <details class="mb-2">
+                        <summary class="small text-muted">Part not in inventory? Write it in</summary>
+                        <div class="row g-1 mt-1">
+                            <div class="col-4"><input type="text" name="part_number" placeholder="Part #" class="form-control form-control-sm"></div>
+                            <div class="col-4"><input type="text" name="description" placeholder="Description" class="form-control form-control-sm"></div>
+                            <div class="col-4"><input type="number" step="0.01" name="cost" placeholder="Cost ea." class="form-control form-control-sm"></div>
+                        </div>
+                    </details>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" name="force_in_hand" value="1">
+                        <label class="form-check-label small">Have it in hand &mdash; sell now, don't order</label>
+                    </div>
+                    <div class="row g-1 mb-1">
+                        <div class="col-6"><input type="number" name="quantity" value="1" min="1" class="form-control form-control-sm st-part-qty" placeholder="Qty"></div>
+                        <div class="col-6"><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm st-part-price" placeholder="Price ea."></div>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary w-100">Add</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card bg-light border-0">
+            <div class="card-body">
+                <h6 class="small text-uppercase text-muted">Add Labor</h6>
+                <form action="{{ url_for('service_tickets.add_labor', ticket_id=ticket.id) }}" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    {% if repair_id %}<input type="hidden" name="repair_id" value="{{ repair_id }}">{% endif %}
+                    <div class="row g-1 mb-2">
+                        <div class="col-6"><input type="number" step="0.1" name="hours_spent" placeholder="Hours" class="form-control form-control-sm" required></div>
+                        <div class="col-6"><input type="number" step="0.01" name="rate" placeholder="Rate/hr" value="{{ current_user.labor_rate or g.current_org.default_labor_rate or '' }}" class="form-control form-control-sm"></div>
+                    </div>
+                    <input type="text" name="description" placeholder="Description" class="form-control form-control-sm mb-2">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">Add</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endmacro %}
+
 {% block content %}
 <div class="container-fluid py-4">
     <div class="d-flex justify-content-between align-items-start mb-4">
         <div>
             <h2 class="mb-1">
                 Service Ticket #{{ ticket.id }}
-                {% if ticket.status == 'Received' %}<span class="badge bg-secondary align-middle fs-6">{{ ticket.status }}</span>
-                {% elif ticket.status == 'In Progress' %}<span class="badge bg-info text-dark align-middle fs-6">{{ ticket.status }}</span>
-                {% elif ticket.status == 'Waiting on Parts' %}<span class="badge bg-warning text-dark align-middle fs-6">{{ ticket.status }}</span>
-                {% elif ticket.status == 'Ready for Pickup' %}<span class="badge bg-success align-middle fs-6">{{ ticket.status }}</span>
-                {% else %}<span class="badge bg-dark align-middle fs-6">{{ ticket.status }}</span>{% endif %}
+                {{ status_badge(ticket.status) }}
             </h2>
             <div class="text-muted small">Intake {{ ticket.intake_date.strftime('%b %d, %Y') }}</div>
         </div>
         <form action="{{ url_for('service_tickets.update_status', ticket_id=ticket.id) }}" method="POST" class="d-flex gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-            <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+            <select name="status" class="form-select form-select-sm" onchange="this.form.submit()" {% if not can_manage_ticket %}disabled title="Service Manager/Admin only (or Technician when no Service Manager is assigned)"{% endif %}>
                 {% for s in statuses %}<option value="{{ s }}" {% if s == ticket.status %}selected{% endif %}>{{ s }}</option>{% endfor %}
             </select>
         </form>
     </div>
 
+    {% if ticket_closed %}
+    <div class="alert alert-secondary"><i class="bi bi-lock-fill me-2"></i><strong>This ticket is closed.</strong> Parts, labor, repairs, the reported issue, technician, and equipment are locked - change the status above to reopen it.</div>
+    {% endif %}
+
+    {% if ticket.needs_review %}
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <div><i class="bi bi-flag-fill me-2"></i><strong>Flagged for review.</strong> {{ ticket.review_note or '' }}</div>
+        {% if can_manage_ticket %}
+        <form action="{{ url_for('service_tickets.clear_review_flag', ticket_id=ticket.id) }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button class="btn btn-sm btn-outline-dark">Clear Flag</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
 
     <div class="row g-4">
         <div class="col-lg-4">
@@ -49,6 +165,7 @@
                     {% else %}
                     <p class="text-muted small mb-1">No equipment attached.</p>
                     {% endif %}
+                    {% if not ticket_closed %}
                     <button class="btn btn-sm btn-link p-0" type="button" data-bs-toggle="collapse" data-bs-target="#equipCollapse">
                         {{ 'Change equipment' if ticket.unit else 'Attach equipment' }}
                     </button>
@@ -65,30 +182,71 @@
                             <button type="submit" class="btn btn-sm btn-primary">Save</button>
                         </form>
                     </div>
+                    {% endif %}
 
                     <h6 class="mb-1 mt-3">Technician</h6>
                     <form method="POST" action="{{ url_for('service_tickets.update_technician', ticket_id=ticket.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                        <select name="technician_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <select name="technician_id" class="form-select form-select-sm" onchange="this.form.submit()" {% if not can_manage_ticket or ticket_closed %}disabled title="{{ 'Ticket is closed' if ticket_closed else 'Service Manager/Admin only (or Technician when no Service Manager is assigned)' }}"{% endif %}>
                             <option value="">Unassigned</option>
                             {% for tech in technicians %}<option value="{{ tech.id }}" {% if ticket.technician_id == tech.id %}selected{% endif %}>{{ ([tech.first_name, tech.last_name]|select|join(' ')) or tech.username }}{% if tech.role == 'admin' %} (admin){% endif %}</option>{% endfor %}
                         </select>
                         {% if not technicians %}<div class="form-text text-warning small">Add staff with the Technician role under Settings &rsaquo; Users.</div>{% endif %}
                     </form>
+
+                    {% if not can_manage_ticket %}
+                    <form action="{{ url_for('service_tickets.flag_for_review', ticket_id=ticket.id) }}" method="POST" class="mt-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <input type="text" name="review_note" class="form-control form-control-sm mb-1" placeholder="Why does this need a second look? (optional)">
+                        <button class="btn btn-sm btn-outline-warning w-100"><i class="bi bi-flag me-1"></i>Flag for Service Manager Review</button>
+                    </form>
+                    {% endif %}
                 </div>
             </div>
 
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-transparent fw-bold py-3">Reported Issue</div>
-                <div class="card-body"><p class="small mb-0">{{ ticket.reported_issue or '-' }}</p></div>
+            <div class="card border-0 shadow-sm mb-4" id="reported-issue">
+                <div class="card-header bg-transparent fw-bold py-3 d-flex justify-content-between align-items-center">
+                    Reported Issue (Work Requested)
+                    {% if ticket_history %}
+                    <button class="btn btn-sm btn-link p-0" type="button" data-bs-toggle="collapse" data-bs-target="#historyCollapse">History</button>
+                    {% endif %}
+                </div>
+                <div class="card-body">
+                    {% if can_edit_work and not ticket_closed %}
+                    <form method="POST" action="{{ url_for('service_tickets.update_reported_issue', ticket_id=ticket.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <textarea name="reported_issue" class="form-control form-control-sm mb-2" rows="3">{{ ticket.reported_issue or '' }}</textarea>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                    </form>
+                    {% else %}
+                    <p class="small mb-0">{{ ticket.reported_issue or '-' }}</p>
+                    {% endif %}
+                    {% if ticket_history %}
+                    <div class="collapse mt-3" id="historyCollapse">
+                        <div class="border-top pt-2">
+                            {% for h in ticket_history %}
+                            <div class="small text-muted mb-1">
+                                {{ h.timestamp.strftime('%b %d, %Y %I:%M %p') }} &mdash;
+                                <strong>{{ h.changes.field }}</strong> changed from
+                                "{{ h.changes.old or '(blank)' }}" to "{{ h.changes.new or '(blank)' }}"
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
             </div>
 
-            <div class="card border-0 shadow-sm" id="notes">
+            <div class="card border-0 shadow-sm mb-4" id="notes">
                 <div class="card-header bg-transparent fw-bold py-3">Notes</div>
                 <div class="card-body">
                     <form method="POST" action="{{ url_for('service_tickets.add_note', ticket_id=ticket.id) }}" class="mb-3">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                         <textarea name="body" class="form-control form-control-sm mb-2" rows="3" placeholder="Add a note…" required></textarea>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="internal_only" value="1" id="noteInternalOnly">
+                            <label class="form-check-label small" for="noteInternalOnly">Internal only - don't show on the invoice or estimate</label>
+                        </div>
                         <button type="submit" class="btn btn-sm btn-primary">Add note</button>
                     </form>
                     {% if ticket.notes %}
@@ -98,6 +256,7 @@
                             <div class="small text-muted">
                                 {{ n.created_at.strftime('%b %d, %Y &nbsp;%I:%M %p') | safe }}
                                 {% if n.author %}&middot; {{ ([n.author.first_name, n.author.last_name]|select|join(' ')) or n.author.username }}{% endif %}
+                                {% if n.internal_only %}<span class="badge bg-secondary ms-1">Internal Only</span>{% endif %}
                             </div>
                             <div style="white-space:pre-wrap;">{{ n.body }}</div>
                         </div>
@@ -108,106 +267,124 @@
                     {% endif %}
                 </div>
             </div>
+
+            <div class="card border-0 shadow-sm" id="communications">
+                <div class="card-header bg-transparent fw-bold py-3">Customer Communications</div>
+                <div class="card-body">
+                    {% if can_send_comms %}
+                    <div class="d-flex gap-2 mb-3">
+                        <form method="POST" action="{{ url_for('service_tickets.email_ticket_update', ticket_id=ticket.id) }}" class="flex-fill">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                            <input type="hidden" name="kind" value="estimate">
+                            <input type="hidden" name="recipient_email" value="{{ ticket.customer.email if ticket.customer else '' }}">
+                            <button class="btn btn-sm btn-outline-primary w-100" {% if not (ticket.customer and ticket.customer.email) %}disabled title="No customer email on file"{% endif %}>Email Estimate</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('service_tickets.email_ticket_update', ticket_id=ticket.id) }}" class="flex-fill">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                            <input type="hidden" name="kind" value="update">
+                            <input type="hidden" name="recipient_email" value="{{ ticket.customer.email if ticket.customer else '' }}">
+                            <button class="btn btn-sm btn-outline-primary w-100" {% if not (ticket.customer and ticket.customer.email) %}disabled title="No customer email on file"{% endif %}>Email Update</button>
+                        </form>
+                    </div>
+                    {% endif %}
+                    <form method="POST" action="{{ url_for('service_tickets.log_communication', ticket_id=ticket.id) }}" class="mb-3 border-bottom pb-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <div class="btn-group btn-group-sm mb-2 w-100" role="group">
+                            <input type="radio" class="btn-check" name="channel" id="chCall" value="call" checked>
+                            <label class="btn btn-outline-secondary" for="chCall">Call</label>
+                            <input type="radio" class="btn-check" name="channel" id="chEmail" value="email">
+                            <label class="btn btn-outline-secondary" for="chEmail">Email</label>
+                            <input type="radio" class="btn-check" name="channel" id="chText" value="text" disabled>
+                            <label class="btn btn-outline-secondary disabled" for="chText" title="Texting isn't wired up yet">Text (coming soon)</label>
+                        </div>
+                        <textarea name="body" class="form-control form-control-sm mb-2" rows="2" placeholder="What was discussed…"></textarea>
+                        <button type="submit" class="btn btn-sm btn-secondary w-100">Log Communication</button>
+                    </form>
+                    {% if ticket.communications %}
+                    {% for c in ticket.communications %}
+                    <div class="mb-2 pb-2 {{ 'border-bottom' if not loop.last }}">
+                        <div class="small text-muted">
+                            <span class="badge bg-light text-dark border">{{ c.channel|upper }}</span>
+                            {{ c.created_at.strftime('%b %d, %Y %I:%M %p') }}
+                            {% if c.user %}&middot; {{ c.user.username }}{% endif %}
+                        </div>
+                        {% if c.subject %}<div class="fw-bold small">{{ c.subject }}</div>{% endif %}
+                        {% if c.body %}<div class="small">{{ c.body }}</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                    {% else %}
+                    <p class="text-muted small mb-0">No communications logged yet.</p>
+                    {% endif %}
+                </div>
+            </div>
         </div>
 
         <div class="col-lg-8">
-            <div class="card border-0 shadow-sm">
-                <div class="card-header bg-transparent fw-bold py-3">Parts &amp; Labor</div>
-                <div class="card-body">
-                    {% if ticket.parts_used or ticket.labor_entries %}
-                    <table class="table table-sm mb-3">
-                        <tbody>
-                            {% for pu in ticket.parts_used %}
-                            <tr class="{{ 'text-muted' if pu.invoiced }}">
-                                <td>{{ pu.quantity }}x {{ pu.description_at_time_of_use or pu.part_number }}
-                                    {% if pu.invoiced %}<span class="badge bg-secondary">Invoiced</span>{% endif %}
-                                    {% if pu.on_order %}<span class="badge bg-warning text-dark">On order &mdash; PO #{{ pu.po_line_item.purchase_order.po_number }}</span>
-                                    {% elif pu.po_line_item_id %}<span class="badge bg-success">Special order received</span>{% endif %}</td>
-                                <td class="text-end">${{ '%.2f'|format(pu.quantity * pu.cost_at_time_of_use) }}</td>
-                                <td class="text-end" style="width:40px;">
-                                    {% if not pu.invoiced %}
-                                    <form action="{{ url_for('service_tickets.delete_part', ticket_id=ticket.id, part_id=pu.id) }}" method="POST" onsubmit="return confirm('Remove this part?');">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <button class="btn btn-sm btn-link text-danger p-0"><i class="bi bi-x-circle"></i></button>
-                                    </form>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            {% for le in ticket.labor_entries %}
-                            <tr class="{{ 'text-muted' if le.invoiced }}">
-                                <td>{{ le.hours_spent }}h &mdash; {{ le.description or 'Labor' }}
-                                    {% if le.invoiced %}<span class="badge bg-secondary">Invoiced</span>{% endif %}</td>
-                                <td class="text-end">${{ '%.2f'|format(le.hours_spent * le.rate_at_time_of_log) }}</td>
-                                <td class="text-end">
-                                    {% if not le.invoiced %}
-                                    <form action="{{ url_for('service_tickets.delete_labor', ticket_id=ticket.id, labor_id=le.id) }}" method="POST" onsubmit="return confirm('Remove this labor entry?');">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <button class="btn btn-sm btn-link text-danger p-0"><i class="bi bi-x-circle"></i></button>
-                                    </form>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                        <tfoot>
-                            <tr class="fw-bold border-top">
-                                <td>Total</td>
-                                <td class="text-end" colspan="2">${{ '%.2f'|format(ticket.total_cost) }}</td>
-                            </tr>
-                        </tfoot>
-                    </table>
-                    {% endif %}
-
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <div class="card bg-light border-0">
-                                <div class="card-body">
-                                    <h6>Add Part</h6>
-                                    <form action="{{ url_for('service_tickets.add_part', ticket_id=ticket.id) }}" method="POST">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <input type="text" id="stPartSearch" class="form-control form-control-sm mb-1" placeholder="Search part # or description…" autocomplete="off">
-                                        <input type="hidden" name="part_inventory_id" id="stPartId">
-                                        <div id="stPartHint" class="small text-success mb-2 d-none"></div>
-                                        <details class="mb-2">
-                                            <summary class="small text-muted">Part not in inventory? Write it in</summary>
-                                            <div class="row g-1 mt-1">
-                                                <div class="col-4"><input type="text" name="part_number" placeholder="Part #" class="form-control form-control-sm"></div>
-                                                <div class="col-4"><input type="text" name="description" placeholder="Description" class="form-control form-control-sm"></div>
-                                                <div class="col-4"><input type="number" step="0.01" name="cost" placeholder="Cost ea." class="form-control form-control-sm"></div>
-                                            </div>
-                                        </details>
-                                        <div class="form-check form-switch mb-1">
-                                            <input class="form-check-input" type="checkbox" name="force_in_hand" value="1" id="stForce">
-                                            <label class="form-check-label small" for="stForce">Have it in hand &mdash; sell now, don't order</label>
-                                        </div>
-                                        <div class="row g-1 mb-1">
-                                            <div class="col-6"><input type="number" name="quantity" value="1" min="1" class="form-control form-control-sm" placeholder="Qty"></div>
-                                            <div class="col-6"><input type="number" step="0.01" min="0" name="unit_price" id="stPrice" class="form-control form-control-sm" placeholder="Price ea."></div>
-                                        </div>
-                                        <div class="form-text small mb-1">Price is filled in from inventory but editable &mdash; change it if the price has gone up.</div>
-                                        <button type="submit" class="btn btn-sm btn-primary w-100">Add</button>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="card bg-light border-0">
-                                <div class="card-body">
-                                    <h6>Add Labor</h6>
-                                    <form action="{{ url_for('service_tickets.add_labor', ticket_id=ticket.id) }}" method="POST">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <div class="row g-1 mb-2">
-                                            <div class="col-6"><input type="number" step="0.1" name="hours_spent" placeholder="Hours" class="form-control form-control-sm" required></div>
-                                            <div class="col-6"><input type="number" step="0.01" name="rate" placeholder="Rate/hr" value="{{ current_user.labor_rate or g.current_org.default_labor_rate or '' }}" class="form-control form-control-sm"></div>
-                                        </div>
-                                        <input type="text" name="description" placeholder="Description" class="form-control form-control-sm mb-2">
-                                        <button type="submit" class="btn btn-sm btn-primary w-100">Add</button>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
+            {% for repair in ticket.repairs %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-transparent d-flex justify-content-between align-items-center py-3">
+                    <div>
+                        <strong>{{ repair.name }}</strong>
+                        {% if repair.completed_at %}<span class="badge bg-success ms-1">Completed</span>{% endif %}
+                        {% if repair.approval_status == 'approved' %}<span class="badge bg-success ms-1">Approved</span>
+                        {% elif repair.approval_status == 'refused' %}<span class="badge bg-danger ms-1">Refused</span>
+                        {% else %}<span class="badge bg-secondary ms-1">Pending Approval</span>{% endif %}
                     </div>
+                    {% if can_manage_ticket and not ticket_closed %}
+                    <form action="{{ url_for('service_tickets.delete_repair', ticket_id=ticket.id, repair_id=repair.id) }}" method="POST" onsubmit="return confirm('Delete this repair? Its parts/labor move to General / Unassigned.');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button class="btn btn-sm btn-link text-danger p-0">Delete Repair</button>
+                    </form>
+                    {% endif %}
+                </div>
+                <div class="card-body">
+                    {% if can_edit_work and not ticket_closed %}
+                    <div class="btn-group btn-group-sm mb-3" role="group">
+                        {% for st, label, btn_class in [('approved', 'Approve', 'outline-success'), ('refused', 'Refuse', 'outline-danger'), ('pending', 'Reset to Pending', 'outline-secondary')] %}
+                        <form action="{{ url_for('service_tickets.set_repair_approval', ticket_id=ticket.id, repair_id=repair.id) }}" method="POST" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                            <input type="hidden" name="approval_status" value="{{ st }}">
+                            <button type="submit" class="btn btn-{{ btn_class }}" {% if repair.approval_status == st %}disabled{% endif %}>{{ label }}</button>
+                        </form>
+                        {% endfor %}
+                    </div>
+                    {% if repair.approval_status == 'refused' %}
+                    <div class="alert alert-light border small py-1 px-2 mb-3">This repair's parts/labor won't be included when generating an invoice.</div>
+                    {% endif %}
+                    <form method="POST" action="{{ url_for('service_tickets.edit_repair', ticket_id=ticket.id, repair_id=repair.id) }}" class="mb-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <input type="hidden" name="name" value="{{ repair.name }}">
+                        <label class="small text-muted mb-1">Work Performed</label>
+                        <textarea name="work_performed" class="form-control form-control-sm mb-2" rows="2" placeholder="What was done for this repair…">{{ repair.work_performed or '' }}</textarea>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" name="mark_completed" value="1" {% if repair.completed_at %}checked{% endif %}>
+                            <label class="form-check-label small">Completed</label>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                    </form>
+                    {% elif repair.work_performed %}
+                    <p class="small">{{ repair.work_performed }}</p>
+                    {% endif %}
+                    {{ repair_parts_labor(repair.id, repair.parts, repair.labor_entries, repair.subtotal) }}
+                </div>
+            </div>
+            {% endfor %}
+
+            {% if can_edit_work and not ticket_closed %}
+            <form action="{{ url_for('service_tickets.add_repair', ticket_id=ticket.id) }}" method="POST" class="d-flex gap-2 mb-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="text" name="name" class="form-control form-control-sm" placeholder="New repair name, e.g. &quot;Carb Overhaul&quot;" required>
+                <button class="btn btn-sm btn-outline-success text-nowrap"><i class="bi bi-plus"></i> Add Repair</button>
+            </form>
+            {% endif %}
+
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-transparent fw-bold py-3">General / Unassigned{% if ticket.repairs %} Parts &amp; Labor{% endif %}</div>
+                <div class="card-body">
+                    {% if not unassigned_parts and not unassigned_labor and ticket.repairs %}
+                    <p class="text-muted small mb-3">Nothing here &mdash; everything on this ticket is assigned to a repair above.</p>
+                    {% endif %}
+                    {{ repair_parts_labor(None, unassigned_parts, unassigned_labor, ticket.total_cost) }}
 
                     {% if uninvoiced_parts or uninvoiced_labor %}
                     <div class="d-grid mt-4">
@@ -228,7 +405,7 @@
                             {% for inv in ticket.invoices %}
                             <tr>
                                 <td>#{{ inv.invoice_number }}</td>
-                                <td>{% if inv.status == 'paid' %}<span class="badge bg-success">Paid</span>{% else %}<span class="badge bg-warning text-dark">Unpaid</span>{% endif %}</td>
+                                <td>{% if inv.status == 'paid' %}<span class="badge bg-success">Paid</span>{% elif inv.status == 'partial' %}<span class="badge bg-info text-dark">Partial</span>{% else %}<span class="badge bg-warning text-dark">Unpaid</span>{% endif %}</td>
                                 <td class="text-end">${{ '%.2f'|format(inv.total) }}</td>
                                 <td class="text-end"><a href="{{ url_for('pos.view_invoice', invoice_id=inv.id) }}" class="btn btn-sm btn-outline-primary">View</a></td>
                             </tr>
@@ -258,21 +435,40 @@ EquipmentQuickAdd.init({
 
 {{ part_picker_scripts(url_for('inventory.search_parts')) }}
 <script>
-PartPicker.wire(
-    document.getElementById('stPartSearch'),
-    function (p) {
-        document.getElementById('stPartId').value = p.id;
-        document.getElementById('stPrice').value = p.price.toFixed(2);
-        var h = document.getElementById('stPartHint');
-        h.textContent = 'Selected ' + p.part_number + ' · $' + p.price.toFixed(2)
+// Wire every "Add Part" mini-form on the page (one per repair, plus the
+// General/Unassigned bucket) - they're all marked with the same classes.
+document.querySelectorAll('.repair-add-part-form').forEach(function (form) {
+    const search = form.querySelector('.st-part-search');
+    const idField = form.querySelector('.st-part-id');
+    const priceField = form.querySelector('.st-part-price');
+    const hint = form.querySelector('.st-part-hint');
+    PartPicker.wire(search, function (p) {
+        idField.value = p.id;
+        priceField.value = p.price.toFixed(2);
+        hint.textContent = 'Selected ' + p.part_number + ' · $' + p.price.toFixed(2)
             + (p.stock > 0 ? ' · ' + p.stock + ' in stock' : ' · special order');
-        h.classList.remove('d-none');
-    },
-    function () {
-        document.getElementById('stPartId').value = '';
-        document.getElementById('stPrice').value = '';
-        document.getElementById('stPartHint').classList.add('d-none');
-    }
-);
+        hint.classList.remove('d-none');
+    }, function () {
+        idField.value = '';
+        priceField.value = '';
+        hint.classList.add('d-none');
+    });
+});
+
+{% if prefill_part %}
+// Arrived here via the Inventory lookup page's "Attach to Ticket" action -
+// pre-fill the General/Unassigned bucket's Add Part form.
+(function () {
+    const forms = document.querySelectorAll('.repair-add-part-form');
+    const form = forms[forms.length - 1]; // General/Unassigned is rendered last
+    if (!form) return;
+    form.querySelector('.st-part-search').value = {{ (prefill_part.part_number + ' — ' + (prefill_part.description or ''))|tojson }};
+    form.querySelector('.st-part-id').value = {{ prefill_part.id }};
+    form.querySelector('.st-part-price').value = ({{ prefill_part_price|float }}).toFixed(2);
+    form.querySelector('.st-part-qty').value = {{ prefill_qty }};
+    form.querySelector('.st-part-hint').textContent = 'Pre-filled from Inventory lookup';
+    form.querySelector('.st-part-hint').classList.remove('d-none');
+})();
+{% endif %}
 </script>
 {% endblock %}

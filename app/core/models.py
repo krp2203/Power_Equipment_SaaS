@@ -110,6 +110,9 @@ class User(UserMixin, db.Model):
     # Settings
     password_reset_required = db.Column(db.Boolean, default=False, nullable=False)
     receive_automated_reports = db.Column(db.Boolean, default=False, nullable=False)
+    # Lets an admin authorize a technician to email customers directly
+    # (estimates/ticket updates) without promoting them to service_manager.
+    can_send_customer_comms = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())
 
     # Bumped every time a new dealer-setup link (auth.setup_account_token)
     # is issued for this user, and embedded in that token's signed payload.
@@ -933,16 +936,26 @@ class Invoice(db.Model):
     tax_amount = db.Column(db.Numeric(10, 2), default=0)
     total = db.Column(db.Numeric(10, 2), default=0)
 
+    # Denormalized "last payment" cache - kept so existing templates/emails
+    # that read these directly keep working. The real, split-payment-aware
+    # record is InvoicePayment (invoice.payments); these four are recomputed
+    # by payment_service.record_payment() on every tender.
     payment_method = db.Column(db.String(20), nullable=True)  # cc, check, cash, other
     payment_reference = db.Column(db.String(100), nullable=True)  # check #, last 4, etc.
     paid_amount = db.Column(db.Numeric(10, 2), default=0)
     paid_at = db.Column(db.DateTime, nullable=True)
+
+    # Dealer's own lender list (FinancingLender, settings-managed) - which
+    # one (if any) the customer was offered/chose on a whole-good sale.
+    # No live application/approval integration - just a record of the choice.
+    financing_lender_id = db.Column(db.Integer, db.ForeignKey('financing_lender.id', ondelete='SET NULL'), nullable=True)
 
     notes = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True)
 
     line_items = db.relationship('InvoiceLineItem', backref='invoice', lazy=True, cascade="all, delete-orphan")
+    financing_lender = db.relationship('FinancingLender')
 
     __table_args__ = (
         UniqueConstraint('organization_id', 'invoice_number', name='_invoice_number_org_uc'),
@@ -968,6 +981,27 @@ class InvoiceLineItem(db.Model):
     def on_order(self):
         li = self.po_line_item
         return bool(li and li.quantity_received < li.quantity_ordered)
+
+
+class InvoicePayment(db.Model):
+    """One tender applied toward an invoice - split/partial payment is just
+    more than one of these on the same invoice (e.g. $20 cash + $22 card).
+    Record-only: no processor is called here, staff charge the card on
+    whatever terminal/app the dealer already uses and log it via this."""
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(db.Integer, db.ForeignKey('organization.id', ondelete='CASCADE'), nullable=False)
+    invoice_id = db.Column(db.Integer, db.ForeignKey('invoice.id', ondelete='CASCADE'), nullable=False)
+
+    method = db.Column(db.String(20), nullable=False)  # cc, check, cash, other
+    amount = db.Column(db.Numeric(10, 2), nullable=False)  # amount applied to the balance
+    reference = db.Column(db.String(100), nullable=True)  # check #, last 4, etc.
+    tendered_amount = db.Column(db.Numeric(10, 2), nullable=True)  # cash only
+    change_due = db.Column(db.Numeric(10, 2), nullable=True)  # cash only
+
+    received_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    received_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+
+    invoice = db.relationship('Invoice', backref=db.backref('payments', order_by='InvoicePayment.received_at', cascade='all, delete-orphan'))
 
 
 class PurchaseOrder(db.Model):
@@ -1040,9 +1074,16 @@ class ServiceTicket(db.Model):
     technician_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True)
 
     status = db.Column(db.String(30), nullable=False, default='Received')
-    # Received, In Progress, Waiting on Parts, Ready for Pickup, Closed
+    # Received, Estimate, Waiting Approval, Approved, In Progress,
+    # Waiting on Parts, Ready for Pickup, Closed - see STATUSES in
+    # app/modules/service_tickets/routes.py (the actual source of truth).
 
     reported_issue = db.Column(db.Text)
+
+    # A technician's "this needs a second look" flag - distinct from status,
+    # since it's about the service manager's attention, not the job's state.
+    needs_review = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    review_note = db.Column(db.Text, nullable=True)
 
     intake_date = db.Column(db.DateTime, default=datetime.utcnow)
     closed_date = db.Column(db.DateTime, nullable=True)
@@ -1051,10 +1092,17 @@ class ServiceTicket(db.Model):
     customer = db.relationship('Customer', backref='service_tickets')
     unit = db.relationship('Unit', backref='service_tickets')
     technician = db.relationship('User', backref='assigned_service_tickets')
+    # Newest first - sort_order still increments on add (add_repair), this
+    # just reverses the display so a freshly-added repair lands at the top
+    # of the ticket instead of getting buried under older ones.
+    repairs = db.relationship('ServiceTicketRepair', backref='service_ticket', lazy=True,
+                              order_by='ServiceTicketRepair.sort_order.desc()', cascade="all, delete-orphan")
     parts_used = db.relationship('ServiceTicketPart', backref='service_ticket', lazy=True, cascade="all, delete-orphan")
     labor_entries = db.relationship('ServiceTicketLabor', backref='service_ticket', lazy=True, cascade="all, delete-orphan")
     notes = db.relationship('ServiceTicketNote', backref='service_ticket', lazy=True,
                             order_by='ServiceTicketNote.created_at.desc()', cascade="all, delete-orphan")
+    communications = db.relationship('CommunicationLog', backref='service_ticket', lazy=True,
+                                      order_by='CommunicationLog.created_at.desc()')
     invoices = db.relationship('Invoice', backref='service_ticket')
 
     @property
@@ -1085,6 +1133,10 @@ class ServiceTicketPart(db.Model):
     part_inventory_id = db.Column(db.Integer, db.ForeignKey('part_inventory.id', ondelete='SET NULL'), nullable=True)
     # Set when this part was short on stock and got special-ordered.
     po_line_item_id = db.Column(db.Integer, db.ForeignKey('purchase_order_line_item.id', ondelete='CASCADE'), nullable=True)
+    # Which distinct repair this part belongs to - nullable so existing rows
+    # (and any part not assigned to a specific repair) just show under the
+    # ticket's "General / Unassigned" bucket.
+    repair_id = db.Column(db.Integer, db.ForeignKey('service_ticket_repair.id', ondelete='SET NULL'), nullable=True)
 
     part = db.relationship('PartInventory')
     po_line_item = db.relationship('PurchaseOrderLineItem', backref='service_ticket_parts')
@@ -1093,6 +1145,12 @@ class ServiceTicketPart(db.Model):
     def on_order(self):
         li = self.po_line_item
         return bool(li and li.quantity_received < li.quantity_ordered)
+
+    @property
+    def is_refused(self):
+        """True when this part belongs to a repair the customer refused -
+        excluded from invoicing even though it's technically uninvoiced."""
+        return bool(self.repair and self.repair.approval_status == 'refused')
 
 
 class ServiceTicketLabor(db.Model):
@@ -1106,16 +1164,88 @@ class ServiceTicketLabor(db.Model):
     description = db.Column(db.Text)
     invoiced = db.Column(db.Boolean, default=False, nullable=False)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    # Which distinct repair this labor belongs to - see ServiceTicketPart.repair_id.
+    repair_id = db.Column(db.Integer, db.ForeignKey('service_ticket_repair.id', ondelete='SET NULL'), nullable=True)
+
+    @property
+    def is_refused(self):
+        return bool(self.repair and self.repair.approval_status == 'refused')
+
+
+class ServiceTicketRepair(db.Model):
+    """One distinct job within a ticket - e.g. "General Service" and "Carb
+    Overhaul" as two separate repairs on the same ticket, each with its own
+    parts/labor and its own 'work performed' notes. This is the structured
+    home for 'work performed'; ServiceTicket.reported_issue only ever
+    captured 'work requested'."""
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(db.Integer, db.ForeignKey('organization.id', ondelete='CASCADE'), nullable=False)
+    service_ticket_id = db.Column(db.Integer, db.ForeignKey('service_ticket.id', ondelete='CASCADE'), nullable=False)
+
+    name = db.Column(db.String(150), nullable=False)
+    work_performed = db.Column(db.Text, nullable=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    completed_at = db.Column(db.DateTime, nullable=True)
+    # The customer's decision on this specific repair - distinct from
+    # completed_at (the tech's "I finished it" flag) and from the ticket's
+    # own status. 'pending' (default) / 'approved' / 'refused'. A refused
+    # repair's parts/labor are excluded from invoicing (see pos.new_service_invoice).
+    approval_status = db.Column(db.String(20), nullable=False, default='pending', server_default='pending')
+
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    parts = db.relationship('ServiceTicketPart', backref='repair', lazy=True)
+    labor_entries = db.relationship('ServiceTicketLabor', backref='repair', lazy=True)
+
+    @property
+    def subtotal(self):
+        parts_total = sum((p.quantity * p.cost_at_time_of_use for p in self.parts), Decimal('0.00'))
+        labor_total = sum((l.hours_spent * l.rate_at_time_of_log for l in self.labor_entries), Decimal('0.00'))
+        return parts_total + labor_total
 
 
 class ServiceTicketNote(db.Model):
-    """A timestamped, append-only entry in a service ticket's work log."""
+    """A timestamped, append-only entry in a service ticket's work log.
+    Shown to staff always; included on the customer-facing invoice/estimate
+    emails and the invoice page UNLESS internal_only is set."""
     id = db.Column(db.Integer, primary_key=True)
     organization_id = db.Column(db.Integer, db.ForeignKey('organization.id', ondelete='CASCADE'), nullable=False)
     service_ticket_id = db.Column(db.Integer, db.ForeignKey('service_ticket.id', ondelete='CASCADE'), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True)
     body = db.Column(db.Text, nullable=False)
+    internal_only = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class CommunicationLog(db.Model):
+    """A logged call/email/text to or from a customer - either a manual
+    staff note ('called customer re: approval') or an automatic record of
+    an estimate/ticket-update email actually sent (app/core/email.py).
+    channel='text' rows can only come from the manual-log form today -
+    there is no SMS send path yet, texting is UI-visible but disabled."""
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(db.Integer, db.ForeignKey('organization.id', ondelete='CASCADE'), nullable=False)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id', ondelete='CASCADE'), nullable=True)
+    service_ticket_id = db.Column(db.Integer, db.ForeignKey('service_ticket.id', ondelete='CASCADE'), nullable=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey('invoice.id', ondelete='SET NULL'), nullable=True)
+
+    channel = db.Column(db.String(10), nullable=False)  # call, email, text
+    direction = db.Column(db.String(10), nullable=False, default='outbound', server_default='outbound')
+    subject = db.Column(db.String(255), nullable=True)
+    body = db.Column(db.Text, nullable=True)
+    recipient = db.Column(db.String(150), nullable=True)  # email address or phone dialed
+
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    customer = db.relationship('Customer', backref='communications')
+    invoice = db.relationship('Invoice', backref='communications')
+
+    __table_args__ = (
+        db.Index('ix_communication_log_ticket', 'service_ticket_id'),
+        db.Index('ix_communication_log_customer', 'organization_id', 'customer_id'),
+    )
 
     author = db.relationship('User')
 

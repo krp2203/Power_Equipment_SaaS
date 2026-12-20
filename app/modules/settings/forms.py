@@ -62,16 +62,23 @@ class OrganizationSettingsForm(FlaskForm):
 
     submit = SubmitField('Save Settings')
 
+USER_ROLE_CHOICES = [('admin', 'Admin'), ('service_manager', 'Service Manager'), ('technician', 'Technician'), ('user', 'User')]
+
+
 class AddUserForm(FlaskForm):
     username = StringField('Username', validators=[DataRequired()])
     email = StringField('Email Address', validators=[DataRequired(), Email()])
     password = PasswordField('Temporary Password', validators=[DataRequired(), Length(min=6)])
-    role = SelectField('Role', choices=[('admin', 'Admin'), ('technician', 'Technician'), ('user', 'User')], default='user')
+    role = SelectField('Role', choices=USER_ROLE_CHOICES, default='user')
+    can_send_customer_comms = BooleanField('Can email customers directly (estimates/ticket updates)', default=False,
+        description="Admins and Service Managers can always do this - use this to authorize an individual Technician too.")
     submit = SubmitField('Add User')
 
 class EditUserForm(FlaskForm):
     email = StringField('Email Address', validators=[DataRequired(), Email()])
-    role = SelectField('Role', choices=[('admin', 'Admin'), ('technician', 'Technician'), ('user', 'User')])
+    role = SelectField('Role', choices=USER_ROLE_CHOICES)
+    can_send_customer_comms = BooleanField('Can email customers directly (estimates/ticket updates)', default=False,
+        description="Admins and Service Managers can always do this - use this to authorize an individual Technician too.")
     submit = SubmitField('Save Changes')
 
 class MarkupTierForm(FlaskForm):

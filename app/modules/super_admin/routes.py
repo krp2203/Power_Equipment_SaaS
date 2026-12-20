@@ -72,8 +72,8 @@ def add_tenant():
             email=form.dealer_email.data or None,
             password=generate_password_hash(raw_password),
             organization_id=new_org.id,
+            role='admin',
             password_reset_required=True # ALWAYS force change on first login for new sites
-            # role='admin' # If/When we have role field
         )
         db.session.add(new_user)
         db.session.commit()

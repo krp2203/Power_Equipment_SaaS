@@ -305,6 +305,7 @@ def add_user():
             email=form.email.data,
             password=generate_password_hash(form.password.data),
             role=form.role.data,
+            can_send_customer_comms=form.can_send_customer_comms.data,
             organization_id=org.id,
             password_reset_required=True
         )
@@ -334,8 +335,20 @@ def edit_user(user_id):
         if form.email.data and clash and clash.id != user.id:
             flash(f"Email '{form.email.data}' is already in use by another user in your organization.", "danger")
             return redirect(url_for('settings.organization') + "#users")
+
+        # Don't let the org's last admin demote themselves (or be demoted) -
+        # role is now actually enforced (status/technician/user-management
+        # actions are admin-gated), so losing the last admin would lock
+        # everyone in the org out of those screens with no way back in.
+        if user.role == 'admin' and form.role.data != 'admin':
+            other_admins = User.query.filter(User.organization_id == org.id, User.role == 'admin', User.id != user.id).count()
+            if other_admins == 0:
+                flash(f"Can't change {user.username}'s role - they're the only Admin on this account. Make someone else Admin first.", "danger")
+                return redirect(url_for('settings.organization') + "#users")
+
         user.email = form.email.data
         user.role = form.role.data
+        user.can_send_customer_comms = form.can_send_customer_comms.data
         db.session.commit()
         flash(f"User {user.username} updated successfully.", "success")
     else:
@@ -359,10 +372,13 @@ def delete_user(user_id):
     if user.id == current_user.id:
         flash("You cannot delete your own account.", "warning")
         return redirect(url_for('settings.organization') + "#users")
-        
-    # Prevent deleting the last admin if we had roles properly enforced
-    # For now, just allow deletion if they aren't 'self'.
-    
+
+    if user.role == 'admin':
+        other_admins = User.query.filter(User.organization_id == org.id, User.role == 'admin', User.id != user.id).count()
+        if other_admins == 0:
+            flash(f"Can't delete {user.username} - they're the only Admin on this account. Make someone else Admin first.", "danger")
+            return redirect(url_for('settings.organization') + "#users")
+
     db.session.delete(user)
     db.session.commit()
     

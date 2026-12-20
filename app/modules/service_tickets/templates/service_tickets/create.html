@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% from "shared/customer_picker.html" import customer_picker, customer_picker_scripts %}
 {% block title %}New Service Ticket{% endblock %}
 {% block content %}
@@ -74,6 +74,21 @@ window.onCustomerPicked = function (prefix, customer) {
 };
 
 CustomerPicker.init('ticket');
+{% if prefill_customer %}
+CustomerPicker.select('ticket', {{ prefill_customer|tojson }});
+{% if prefill_unit_id %}
+(function () {
+    const targetUnitId = {{ prefill_unit_id }};
+    const trySelect = setInterval(function () {
+        if (unitSel.querySelector('option[value="' + targetUnitId + '"]')) {
+            unitSel.value = String(targetUnitId);
+            clearInterval(trySelect);
+        }
+    }, 150);
+    setTimeout(function () { clearInterval(trySelect); }, 5000);
+})();
+{% endif %}
+{% endif %}
 EquipmentQuickAdd.init({
     quickAddUrl: "{{ url_for('service_tickets.equipment_quick_add') }}",
     csrf: "{{ csrf_token() }}",

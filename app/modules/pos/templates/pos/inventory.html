@@ -1,0 +1,196 @@
+{% extends "base_pos.html" %}
+
+{% block title %}Inventory - POS{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3"><i class="bi bi-box-seam me-2"></i>Inventory Lookup</h1>
+<p class="text-muted">Same inventory the back office manages - search parts or whole goods, then add what you
+    find straight to a sale or a service ticket. Changes made from a sale/ticket show up immediately in
+    <a href="{{ url_for('inventory.index') }}" target="_blank">Inventory</a> too, and vice versa.</p>
+
+<div class="input-group input-group-lg mb-4" style="max-width: 640px;">
+    <span class="input-group-text"><i class="bi bi-search"></i></span>
+    <input type="text" id="invSearchInput" class="form-control" autocomplete="off"
+        placeholder="Search part #, description, manufacturer, or serial number...">
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <h6 class="text-uppercase text-muted fw-bold small mb-2">Parts</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle bg-white shadow-sm">
+                <thead>
+                    <tr>
+                        <th>Part #</th>
+                        <th>Description</th>
+                        <th>Bin</th>
+                        <th class="text-end">Price</th>
+                        <th class="text-center">Stock</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="partsResults">
+                    <tr>
+                        <td colspan="6" class="text-muted small">Start typing above to search parts.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <h6 class="text-uppercase text-muted fw-bold small mb-2">Whole Goods</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle bg-white shadow-sm">
+                <thead>
+                    <tr>
+                        <th>Manufacturer / Model</th>
+                        <th>Serial #</th>
+                        <th class="text-end">Price</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="unitsResults">
+                    <tr>
+                        <td colspan="5" class="text-muted small">Start typing above to search whole goods.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="attachTicketModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header"><h6 class="modal-title">Attach to Service Ticket</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label small">Ticket #</label>
+                <input type="number" min="1" id="attachTicketNumber" class="form-control" placeholder="e.g. 42">
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-sm btn-success" id="attachTicketGo">Go</button></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block body_scripts %}
+<script src="{{ url_for('static', filename='js/pos_cart.js') }}"></script>
+<script>
+(function () {
+    const PARTS_SEARCH_URL = {{ url_for('inventory.search_parts')|tojson }};
+    const UNITS_SEARCH_URL = {{ url_for('inventory.search_units')|tojson }};
+    const NEW_SALE_URL = {{ url_for('pos.new_sale')|tojson }};
+    const TICKET_VIEW_URL_TMPL = {{ url_for('service_tickets.view', ticket_id=999999)|tojson }};
+
+    const input = document.getElementById('invSearchInput');
+    const partsBody = document.getElementById('partsResults');
+    const unitsBody = document.getElementById('unitsResults');
+    let pendingAttachPart = null;
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+    function money(n) { return n == null ? '-' : '$' + Number(n).toFixed(2); }
+
+    function renderParts(results) {
+        if (!results.length) {
+            partsBody.innerHTML = '<tr><td colspan="6" class="text-muted small">No matching parts.</td></tr>';
+            return;
+        }
+        partsBody.innerHTML = results.map(function (p) {
+            const stockClass = (p.stock || 0) < 0 ? 'text-danger fw-bold' : (p.stock || 0) === 0 ? 'text-muted' : 'text-success fw-bold';
+            return '<tr data-part-id="' + p.id + '" data-part-number="' + esc(p.part_number) + '" data-desc="' + esc(p.description) + '" data-price="' + (p.price || 0) + '">'
+                + '<td class="font-monospace">' + esc(p.part_number) + '</td>'
+                + '<td class="small">' + esc(p.description) + (p.manufacturer ? ' <span class="text-muted">(' + esc(p.manufacturer) + ')</span>' : '') + '</td>'
+                + '<td class="small text-muted">' + esc(p.bin_location || '') + '</td>'
+                + '<td class="text-end">' + money(p.price) + '</td>'
+                + '<td class="text-center ' + stockClass + '">' + (p.stock || 0) + '</td>'
+                + '<td class="text-end">'
+                + '<div class="btn-group btn-group-sm" role="group">'
+                + '<button type="button" class="btn btn-outline-success add-sale-btn">Add to Sale</button>'
+                + '<button type="button" class="btn btn-outline-primary attach-ticket-btn">Attach to Ticket</button>'
+                + '</div>'
+                + '</td>'
+                + '</tr>';
+        }).join('');
+    }
+
+    function renderUnits(results) {
+        if (!results.length) {
+            unitsBody.innerHTML = '<tr><td colspan="5" class="text-muted small">No matching whole goods.</td></tr>';
+            return;
+        }
+        unitsBody.innerHTML = results.map(function (u) {
+            const badge = u.status === 'Available' ? 'text-bg-success' : u.status === 'Sold' ? 'text-bg-secondary' : 'text-bg-warning';
+            const addBtn = u.status === 'Available'
+                ? '<button type="button" class="btn btn-sm btn-outline-success add-sale-btn" data-id="' + u.id + '" data-label="' + esc((u.manufacturer || '') + ' ' + (u.model_number || '')) + '" data-price="' + (u.price || 0) + '">Add to Sale</button>'
+                : '';
+            return '<tr>'
+                + '<td>' + esc(u.manufacturer) + ' ' + esc(u.model_number) + '</td>'
+                + '<td class="font-monospace small">' + esc(u.serial_number || '-') + '</td>'
+                + '<td class="text-end">' + money(u.price) + '</td>'
+                + '<td><span class="badge ' + badge + '">' + esc(u.status) + '</span></td>'
+                + '<td class="text-end">' + addBtn + '</td>'
+                + '</tr>';
+        }).join('');
+    }
+
+    partsBody.addEventListener('click', function (e) {
+        const row = e.target.closest('tr');
+        if (!row) return;
+        if (e.target.closest('.add-sale-btn')) {
+            PosCart.addLine({
+                type: 'part',
+                ref_id: row.dataset.partId,
+                desc: '',
+                qty: 1,
+                price: row.dataset.price,
+                label: row.dataset.partNumber + (row.dataset.desc ? ' — ' + row.dataset.desc : ''),
+            });
+            window.location.href = NEW_SALE_URL;
+        } else if (e.target.closest('.attach-ticket-btn')) {
+            pendingAttachPart = { id: row.dataset.partId, qty: 1 };
+            new bootstrap.Modal(document.getElementById('attachTicketModal')).show();
+        }
+    });
+
+    unitsBody.addEventListener('click', function (e) {
+        const btn = e.target.closest('.add-sale-btn');
+        if (!btn) return;
+        PosCart.addLine({
+            type: 'whole_good',
+            ref_id: btn.dataset.id,
+            desc: '',
+            qty: 1,
+            price: btn.dataset.price,
+            label: btn.dataset.label,
+        });
+        window.location.href = NEW_SALE_URL;
+    });
+
+    document.getElementById('attachTicketGo').addEventListener('click', function () {
+        const ticketNum = parseInt(document.getElementById('attachTicketNumber').value, 10);
+        if (!ticketNum || !pendingAttachPart) return;
+        window.location.href = TICKET_VIEW_URL_TMPL.replace('999999', ticketNum)
+            + '?prefill_part_id=' + pendingAttachPart.id + '&prefill_qty=' + pendingAttachPart.qty;
+    });
+
+    let timer = null;
+    input.addEventListener('input', function () {
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (q.length < 2) {
+            partsBody.innerHTML = '<tr><td colspan="6" class="text-muted small">Start typing above to search parts.</td></tr>';
+            unitsBody.innerHTML = '<tr><td colspan="5" class="text-muted small">Start typing above to search whole goods.</td></tr>';
+            return;
+        }
+        timer = setTimeout(function () {
+            fetch(PARTS_SEARCH_URL + '?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (d) { renderParts(d.results || []); });
+            fetch(UNITS_SEARCH_URL + '?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (d) { renderUnits(d.results || []); });
+        }, 250);
+    });
+
+    input.focus();
+})();
+</script>
+{% endblock %}

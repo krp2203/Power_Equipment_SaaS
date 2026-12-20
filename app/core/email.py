@@ -855,8 +855,8 @@ def send_invoice_email(invoice, recipient_email, org):
         # Service invoices carry the ticket's work-notes log.
         notes_html, notes_text = '', ''
         st = getattr(invoice, 'service_ticket', None)
-        if st is not None and getattr(st, 'notes', None):
-            ordered = sorted(st.notes, key=lambda n: n.created_at)
+        ordered = sorted((n for n in st.notes if not n.internal_only), key=lambda n: n.created_at) if st is not None else []
+        if ordered:
             rows = ''.join(
                 f'<div style="margin-bottom:8px;"><div style="color:#888;font-size:12px;">'
                 f'{n.created_at.strftime("%b %d, %Y %I:%M %p")}</div>'
@@ -953,4 +953,150 @@ This is an automated email from {org.name}.
 
     except Exception as e:
         print(f"❌ Failed to email invoice #{invoice.invoice_number} to {recipient_email}: {str(e)}")
+        return False
+
+
+def send_service_ticket_email(ticket, recipient_email, org, kind='update'):
+    """
+    Emails a customer either an estimate (reported issue + current
+    parts/labor as quoted so far) or a work-performed update (what's been
+    done, repair by repair) for a service ticket. Follows the same inline
+    HTML/text pattern as send_invoice_email - no "view online" link, no PDF,
+    just a self-contained email, relayed through the master Mailgun account
+    with the dealer's own contact email as Reply-To.
+
+    Args:
+        ticket: ServiceTicket instance
+        recipient_email (str): where to send it
+        org: Organization instance (for branding)
+        kind (str): 'estimate' or 'update'
+    """
+    try:
+        theme = org.theme_config or {}
+        base_url = f"https://{org.slug}.bentcrankshaft.com" if org.slug else ""
+        logo_url = theme.get('logo_url')
+        logo_full_url = (base_url + logo_url) if (logo_url and logo_url.startswith('/')) else logo_url
+
+        base_sender = current_app.config.get('MAIL_SENDER', 'noreply@mail.bentcrankshaft.com')
+        dealer_reply_to = theme.get('contact_email') or base_sender
+
+        customer_name = ticket.customer.name if ticket.customer else (ticket.unit.owner_name if ticket.unit else '')
+        unit_desc = ''
+        if ticket.unit:
+            unit_desc = ' '.join(p for p in [ticket.unit.manufacturer, ticket.unit.model_number] if p)
+            if ticket.unit.serial_number:
+                unit_desc += f" (SN {ticket.unit.serial_number})"
+
+        is_estimate = kind == 'estimate'
+        heading = 'SERVICE ESTIMATE' if is_estimate else 'SERVICE UPDATE'
+        subject = f"{'Estimate' if is_estimate else 'Service Update'} - Ticket #{ticket.id} from {org.name}"
+
+        if is_estimate:
+            # What's been quoted so far - uninvoiced parts/labor on the ticket.
+            rows = [(p.description_at_time_of_use or p.part_number, p.quantity, p.cost_at_time_of_use)
+                    for p in ticket.parts_used if not p.invoiced]
+            rows += [(l.description or 'Labor', l.hours_spent, l.rate_at_time_of_log)
+                     for l in ticket.labor_entries if not l.invoiced]
+            body_html = ''.join(
+                f'<tr><td style="padding:8px;border-bottom:1px solid #e5e7eb;">{desc}</td>'
+                f'<td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{qty}</td>'
+                f'<td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">${(qty * rate):.2f}</td></tr>'
+                for desc, qty, rate in rows
+            )
+            body_text = '\n'.join(f"  {qty}x {desc} = ${(qty * rate):.2f}" for desc, qty, rate in rows)
+            total = ticket.total_cost
+            intro = "Here's the current estimate for your service job."
+        else:
+            # What's actually been done - repair by repair.
+            repairs = ticket.repairs or []
+            body_html = ''.join(
+                f'<div style="margin-bottom:14px;"><div style="font-weight:bold;">{r.name}'
+                f'{" ✓" if r.completed_at else ""}</div>'
+                f'<div>{(r.work_performed or "In progress - no notes yet.").replace(chr(10), "<br>")}</div></div>'
+                for r in repairs
+            ) or '<p>No repair details recorded yet.</p>'
+            body_text = '\n\n'.join(
+                f"{r.name}{' (completed)' if r.completed_at else ''}:\n{r.work_performed or 'In progress - no notes yet.'}"
+                for r in repairs
+            ) or 'No repair details recorded yet.'
+            total = None
+            intro = "Here's an update on your service job."
+
+        visible_notes = sorted((n for n in ticket.notes if not n.internal_only), key=lambda n: n.created_at)
+        notes_html, notes_text = '', ''
+        if visible_notes:
+            rows = ''.join(
+                f'<div style="margin-bottom:8px;"><div style="color:#888;font-size:12px;">'
+                f'{n.created_at.strftime("%b %d, %Y %I:%M %p")}</div>'
+                f'<div>{(n.body or "").replace(chr(10), "<br>")}</div></div>'
+                for n in visible_notes)
+            notes_html = (
+                '<div style="margin:24px 0;padding-top:16px;border-top:1px solid #ddd;">'
+                '<div style="color:#666;font-weight:bold;margin-bottom:10px;">Notes</div>'
+                + rows + '</div>')
+            notes_text = "\n\nNotes:\n" + "\n".join(
+                f"  [{n.created_at.strftime('%b %d, %Y %I:%M %p')}] {n.body or ''}" for n in visible_notes)
+
+        html_body = f"""
+        <html>
+            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                <div style="max-width: 650px; margin: 0 auto; padding: 20px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px;">
+                        <div>
+                            {f'<img src="{logo_full_url}" style="max-height:50px;"><br>' if logo_full_url else ''}
+                            <strong style="font-size:18px;">{org.name}</strong>
+                        </div>
+                        <div style="text-align:right;">
+                            <h2 style="margin:0;">{heading}</h2>
+                            <div style="color:#666;">Ticket #{ticket.id}{f' &mdash; {unit_desc}' if unit_desc else ''}</div>
+                        </div>
+                    </div>
+
+                    <p>Hi {customer_name or 'there'},</p>
+                    <p>{intro}</p>
+
+                    {f'<p><strong>Reported issue:</strong> {ticket.reported_issue}</p>' if is_estimate and ticket.reported_issue else ''}
+
+                    {'<table style="width:100%; border-collapse:collapse; margin:20px 0;"><tbody>' + body_html + '</tbody></table>' if is_estimate else body_html}
+
+                    {f'<div style="text-align:right; font-size:18px; font-weight:bold; margin-bottom:20px;">Estimated Total: ${total:.2f}</div>' if total is not None else ''}
+
+                    {notes_html}
+
+                    <hr style="margin: 30px 0; border: none; border-top: 1px solid #ddd;">
+                    <p style="color: #666; font-size: 12px;">
+                        This is an automated email from {org.name}. Please contact us directly with any questions.
+                    </p>
+                </div>
+            </body>
+        </html>
+        """
+
+        text_body = f"""
+{heading} - Ticket #{ticket.id}{f' - {unit_desc}' if unit_desc else ''}
+
+{intro}
+{f"Reported issue: {ticket.reported_issue}" if is_estimate and ticket.reported_issue else ''}
+
+{body_text}
+{f"Estimated Total: ${total:.2f}" if total is not None else ''}
+{notes_text}
+
+This is an automated email from {org.name}.
+        """
+
+        msg = Message(
+            subject=subject,
+            recipients=[recipient_email],
+            html=html_body,
+            body=text_body,
+            sender=(org.name, base_sender),
+            reply_to=dealer_reply_to,
+        )
+        mail.send(msg)
+        print(f"✅ Service ticket #{ticket.id} {kind} emailed to {recipient_email} (reply-to: {dealer_reply_to})")
+        return True
+
+    except Exception as e:
+        print(f"❌ Failed to email service ticket #{ticket.id} {kind} to {recipient_email}: {str(e)}")
         return False
