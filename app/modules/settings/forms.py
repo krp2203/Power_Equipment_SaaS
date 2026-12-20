@@ -16,6 +16,10 @@ class OrganizationSettingsForm(FlaskForm):
     default_tax_rate = DecimalField('Default Sales Tax %', validators=[Optional(), NumberRange(min=0, max=100)], places=3)
     default_labor_rate = DecimalField('Shop Labor Rate ($/hr)', validators=[Optional(), NumberRange(min=0)], places=2)
 
+    # QuickBooks export - account names used on every exported invoice/item line.
+    qb_income_account = StringField('QuickBooks Income Account', validators=[Optional()])
+    qb_ar_account = StringField('QuickBooks Accounts Receivable Account', validators=[Optional()])
+
     facebook_page_id = StringField('Facebook Page ID')
     facebook_access_token = StringField('Facebook Access Token')
 

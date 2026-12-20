@@ -229,6 +229,9 @@ def create_app(config_name=None):
     from app.modules.rental import rental_bp
     app.register_blueprint(rental_bp, url_prefix='/admin/rental')
 
+    from app.modules.qb_export import qb_export_bp
+    app.register_blueprint(qb_export_bp, url_prefix='/admin/qb-export')
+
     from app.modules.purchasing import purchasing_bp
     app.register_blueprint(purchasing_bp, url_prefix='/admin/purchasing')
 

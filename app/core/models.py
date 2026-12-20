@@ -403,6 +403,10 @@ class PartInventory(db.Model):
     vendor_id = db.Column(db.Integer, db.ForeignKey('vendor.id', ondelete='CASCADE'), nullable=True)
 
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    # Set when this part was last included in a QuickBooks export batch -
+    # lets the export page default to "everything not yet exported" instead
+    # of relying on QuickBooks' own (weak/absent) duplicate detection.
+    qb_exported_at = db.Column(db.DateTime, nullable=True)
 
     __table_args__ = (
         UniqueConstraint('part_number', 'manufacturer', 'organization_id', name='_part_manuf_org_uc'),
@@ -858,6 +862,8 @@ class Customer(db.Model):
     default_discount_percent = db.Column(db.Numeric(5, 2), nullable=True)
     notes = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    # See PartInventory.qb_exported_at - same "not yet exported" tracking.
+    qb_exported_at = db.Column(db.DateTime, nullable=True)
 
     units = db.relationship('Unit', backref='customer', lazy=True)
     invoices = db.relationship('Invoice', backref='customer', lazy=True)
@@ -953,6 +959,8 @@ class Invoice(db.Model):
     notes = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True)
+    # See PartInventory.qb_exported_at - same "not yet exported" tracking.
+    qb_exported_at = db.Column(db.DateTime, nullable=True)
 
     line_items = db.relationship('InvoiceLineItem', backref='invoice', lazy=True, cascade="all, delete-orphan")
     financing_lender = db.relationship('FinancingLender')

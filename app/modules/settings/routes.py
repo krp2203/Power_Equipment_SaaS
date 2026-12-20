@@ -67,6 +67,10 @@ def organization():
         form.default_tax_rate.data = _as_dec(_org_settings.get('default_tax_rate'))
         form.default_labor_rate.data = _as_dec(_org_settings.get('default_labor_rate'))
 
+        # QuickBooks export account names (defaults match QuickBooks' own standard account names)
+        form.qb_income_account.data = _org_settings.get('qb_income_account') or 'Sales'
+        form.qb_ar_account.data = _org_settings.get('qb_ar_account') or 'Accounts Receivable'
+
         # Facebook
         form.facebook_page_id.data = org.facebook_page_id
         form.facebook_access_token.data = org.facebook_access_token
@@ -184,6 +188,8 @@ def organization():
             str(form.default_tax_rate.data) if form.default_tax_rate.data is not None else None)
         new_settings['default_labor_rate'] = (
             str(form.default_labor_rate.data) if form.default_labor_rate.data is not None else None)
+        new_settings['qb_income_account'] = (form.qb_income_account.data or '').strip() or 'Sales'
+        new_settings['qb_ar_account'] = (form.qb_ar_account.data or '').strip() or 'Accounts Receivable'
         org.settings = new_settings
         flag_modified(org, "settings")
 

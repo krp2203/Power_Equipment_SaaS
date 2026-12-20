@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}QuickBooks Export{% endblock %}
+{% block content %}
+<div class="container-fluid py-4">
+    <h1><i class="bi bi-download me-2"></i>QuickBooks Export</h1>
+    <p class="text-muted">Download a batch file to import into QuickBooks - not a live sync. Each section
+        defaults to everything not yet exported; use the date range to re-export a specific period instead.</p>
+
+    {% macro export_card(title, icon, route, pending, date_field_label) %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-transparent fw-bold py-3"><i class="bi {{ icon }} me-2"></i>{{ title }}</div>
+        <div class="card-body">
+            <p class="mb-3"><strong>{{ pending }}</strong> not yet exported.</p>
+            <form method="POST" action="{{ url_for(route) }}" class="row g-2 align-items-end">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <div class="col-sm-4">
+                    <label class="form-label small text-muted">{{ date_field_label }} since (optional)</label>
+                    <input type="date" name="since" class="form-control form-control-sm">
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label small text-muted">through (optional)</label>
+                    <input type="date" name="until" class="form-control form-control-sm">
+                </div>
+                <div class="col-sm-4 d-flex gap-2">
+                    <button type="submit" name="format" value="csv" class="btn btn-sm btn-primary flex-fill">QuickBooks Online (CSV)</button>
+                    <button type="submit" name="format" value="iif" class="btn btn-sm btn-outline-primary flex-fill">QuickBooks Desktop (IIF)</button>
+                </div>
+            </form>
+            <div class="form-text mt-2">Leaving both dates blank exports everything not yet exported and marks it exported when downloaded.</div>
+        </div>
+    </div>
+    {% endmacro %}
+
+    {{ export_card('Invoices', 'bi-receipt', 'qb_export.export_invoices', pending_invoices, 'Invoice date') }}
+    {{ export_card('Customers', 'bi-people', 'qb_export.export_customers', pending_customers, 'Added') }}
+    {{ export_card('Parts', 'bi-box-seam', 'qb_export.export_parts', pending_parts, 'Updated') }}
+
+    <div class="alert alert-light border small">
+        Account names used on exported invoices/items (e.g. your QuickBooks Income and Accounts Receivable
+        account names) are set under <a href="{{ url_for('settings.organization') }}#integrations">Settings &rsaquo; Integrations</a>.
+    </div>
+</div>
+{% endblock %}
