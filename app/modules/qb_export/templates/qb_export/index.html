@@ -7,11 +7,12 @@
         exports whatever's not yet exported, up to the batch size below; use the date range to re-export a
         specific period instead.</p>
 
-    {% macro export_card(title, icon, route, pending, date_field_label) %}
+    {% macro export_card(title, icon, route, pending, date_field_label, extra_note=None) %}
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-transparent fw-bold py-3"><i class="bi {{ icon }} me-2"></i>{{ title }}</div>
         <div class="card-body">
             <p class="mb-3"><strong>{{ pending }}</strong> not yet exported.</p>
+            {% if extra_note %}<div class="alert alert-light border small">{{ extra_note|safe }}</div>{% endif %}
             <form method="POST" action="{{ url_for(route) }}" class="row g-2 align-items-end"
                   onsubmit="setTimeout(function () { window.location.reload(); }, 1500);">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
@@ -54,7 +55,11 @@
 
     {{ export_card('Invoices', 'bi-receipt', 'qb_export.export_invoices', pending_invoices, 'Invoice date') }}
     {{ export_card('Customers', 'bi-people', 'qb_export.export_customers', pending_customers, 'Added') }}
-    {{ export_card('Parts', 'bi-box-seam', 'qb_export.export_parts', pending_parts, 'Updated') }}
+    {{ export_card('Parts', 'bi-box-seam', 'qb_export.export_parts', pending_parts, 'Updated',
+        extra_note="Only includes parts that have actually been invoiced at least once - not your whole
+        catalog. QuickBooks Desktop (Pro/Premier editions) hard-caps its combined Item list at <strong>14,500
+        entries total</strong> - importing an entire manufacturer/vendor parts catalog as individual items
+        will hit that wall regardless of batch size, since it's a QuickBooks limit, not an import-size one.") }}
 
     <div class="alert alert-light border small">
         Account names used on exported invoices/items (e.g. your QuickBooks Income and Accounts Receivable
