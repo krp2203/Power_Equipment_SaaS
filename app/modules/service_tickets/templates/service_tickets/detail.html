@@ -153,7 +153,7 @@
 
                     <h6 class="mb-1">Equipment</h6>
                     {% if ticket.unit %}
-                    <p class="small mb-1">{{ ticket.unit.manufacturer }} {{ ticket.unit.model_number }}<br>SN: {{ ticket.unit.serial_number or 'N/A' }}
+                    <p class="small mb-1">{{ ticket.unit.manufacturer }} {{ ticket.unit.model_number }}{% if ticket.unit.type %} <span class="text-muted">({{ ticket.unit.type }})</span>{% endif %}<br>SN: {{ ticket.unit.serial_number or 'N/A' }}
                         <a href="{{ url_for('equipment.edit', unit_id=ticket.unit.id) }}" class="ms-1">edit</a></p>
                     {% if ticket.unit.components %}
                     <ul class="small text-muted mb-1 ps-3">
