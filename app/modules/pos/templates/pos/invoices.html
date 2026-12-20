@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% block title %}Invoices{% endblock %}
 {% block content %}
 <div class="container-fluid py-4">
@@ -7,6 +7,7 @@
     <div class="btn-group mb-3">
         <a href="{{ url_for('pos.invoices') }}" class="btn btn-sm {{ 'btn-primary' if not status_filter else 'btn-outline-primary' }}">All</a>
         <a href="{{ url_for('pos.invoices', status='unpaid') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'unpaid' else 'btn-outline-primary' }}">Unpaid</a>
+        <a href="{{ url_for('pos.invoices', status='partial') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'partial' else 'btn-outline-primary' }}">Partial</a>
         <a href="{{ url_for('pos.invoices', status='paid') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'paid' else 'btn-outline-primary' }}">Paid</a>
         <a href="{{ url_for('pos.invoices', status='void') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'void' else 'btn-outline-primary' }}">Void</a>
     </div>
@@ -23,6 +24,7 @@
                         <td>{{ inv.bill_to_name or '-' }}</td>
                         <td>
                             {% if inv.status == 'paid' %}<span class="badge bg-success">Paid</span>
+                            {% elif inv.status == 'partial' %}<span class="badge bg-info text-dark">Partial</span>
                             {% elif inv.status == 'void' %}<span class="badge bg-dark">Void</span>
                             {% else %}<span class="badge bg-warning text-dark">Unpaid</span>{% endif %}
                         </td>

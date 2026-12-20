@@ -1,27 +1,64 @@
-from flask import render_template, request, flash, redirect, url_for, g
+from flask import render_template, request, flash, redirect, url_for, g, abort
 from flask_login import login_required, current_user
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from . import service_tickets_bp
 from app.core.extensions import db
 from app.core.models import (ServiceTicket, ServiceTicketPart, ServiceTicketLabor, ServiceTicketNote,
-                             Customer, Unit, User, PartInventory)
+                             ServiceTicketRepair, CommunicationLog, Customer, Unit, User, PartInventory)
 from app.core.pricing_service import effective_unit_price
+from app.core.roles import role_required, can_send_customer_comms, can_manage_tickets
+from app.core import audit
 
-STATUSES = ['Received', 'In Progress', 'Waiting on Parts', 'Ready for Pickup', 'Closed']
+# Received: intake only. Estimate/Waiting Approval/Approved: pricing drafted,
+# sent to the customer, and approved, before work starts. In Progress/
+# Waiting on Parts/Ready for Pickup/Closed: unchanged from before.
+STATUSES = ['Received', 'Estimate', 'Waiting Approval', 'Approved',
+            'In Progress', 'Waiting on Parts', 'Ready for Pickup', 'Closed']
 
 
 @service_tickets_bp.route('/')
 @login_required
 def index():
     status_filter = request.args.get('status', 'Open')
-    query = ServiceTicket.query.filter_by(organization_id=g.current_org_id)
+    q = request.args.get('q', '').strip()
+    org_id = g.current_org_id
+
+    # A technician only sees their own queue, UNLESS the org has no Service
+    # Manager at all - same "solo shop" rule as can_manage_tickets, since a
+    # lone tech running the whole shop needs to see unassigned tickets too,
+    # not just ones already assigned to them.
+    restricted_to_self = current_user.role == 'technician' and not can_manage_tickets(current_user, org_id)
+
+    query = ServiceTicket.query.filter_by(organization_id=org_id)
     if status_filter == 'Open':
         query = query.filter(ServiceTicket.status != 'Closed')
     elif status_filter != 'All':
         query = query.filter_by(status=status_filter)
+
+    if restricted_to_self:
+        query = query.filter(ServiceTicket.technician_id == current_user.id)
+        tech_filter = str(current_user.id)
+    else:
+        tech_filter = request.args.get('tech', '').strip()
+        if tech_filter == 'unassigned':
+            query = query.filter(ServiceTicket.technician_id.is_(None))
+        elif tech_filter:
+            query = query.filter(ServiceTicket.technician_id == int(tech_filter))
+
+    if q:
+        like = f'%{q}%'
+        query = (query.outerjoin(Customer, ServiceTicket.customer_id == Customer.id)
+                 .outerjoin(Unit, ServiceTicket.unit_id == Unit.id)
+                 .filter(db.or_(
+                     Customer.first_name.ilike(like), Customer.last_name.ilike(like),
+                     Customer.company.ilike(like), Unit.serial_number.ilike(like),
+                 )))
+
     tickets = query.order_by(ServiceTicket.intake_date.desc()).limit(200).all()
-    return render_template('service_tickets/index.html', tickets=tickets, status_filter=status_filter, statuses=STATUSES)
+    return render_template('service_tickets/index.html', tickets=tickets, status_filter=status_filter,
+                            statuses=STATUSES, q=q, restricted_to_self=restricted_to_self,
+                            tech_filter=tech_filter, technicians=_technicians(org_id))
 
 
 @service_tickets_bp.route('/create', methods=['GET', 'POST'])
@@ -48,8 +85,22 @@ def create():
 
     customers = Customer.query.filter_by(organization_id=org_id).order_by(Customer.last_name, Customer.first_name).all()
     technicians = _technicians(org_id)
+    # Pre-selected when arriving from a specific unit (e.g. equipment.index's
+    # "Start Service Ticket" button) - optional, both default to unset.
+    prefill_unit_id = request.args.get('unit_id', type=int)
+    prefill_customer_id = request.args.get('customer_id', type=int)
+    prefill_customer = None
+    if prefill_customer_id:
+        c = Customer.query.filter_by(id=prefill_customer_id, organization_id=org_id).first()
+        if c:
+            prefill_customer = {
+                'id': c.id, 'name': c.name, 'company': c.company or '', 'phone': c.phone or '',
+                'address': c.address or '', 'email': c.email or '', 'tax_exempt': c.tax_exempt,
+                'default_discount_percent': float(c.default_discount_percent) if c.default_discount_percent is not None else None,
+            }
     # Equipment is loaded on demand once a customer is picked (equipment.for_customer).
-    return render_template('service_tickets/create.html', customers=customers, technicians=technicians)
+    return render_template('service_tickets/create.html', customers=customers, technicians=technicians,
+                            prefill_unit_id=prefill_unit_id, prefill_customer=prefill_customer)
 
 
 def _technicians(org_id):
@@ -58,6 +109,17 @@ def _technicians(org_id):
             .filter(User.organization_id == org_id, User.role.in_(['technician', 'admin']))
             .order_by(User.last_name, User.first_name, User.username)
             .all())
+
+
+def _reject_if_closed(ticket):
+    """Guards the ticket's actual work content (parts/labor/repairs,
+    reported issue, technician/equipment assignment) once it's Closed -
+    reopening it (changing status away from Closed) is still always
+    allowed, as are notes/communications/the review flag."""
+    if ticket.status == 'Closed':
+        flash("This ticket is closed - reopen it (change its status) before making changes.", 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+    return None
 
 
 def _service_units(org_id, customer_id=None):
@@ -73,8 +135,10 @@ def _service_units(org_id, customer_id=None):
 @login_required
 def view(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
-    uninvoiced_parts = [p for p in ticket.parts_used if not p.invoiced]
-    uninvoiced_labor = [l for l in ticket.labor_entries if not l.invoiced]
+    # Refused repairs' parts/labor stay on the ticket (so the record of what
+    # was quoted isn't lost) but never count toward "ready to invoice".
+    uninvoiced_parts = [p for p in ticket.parts_used if not p.invoiced and not p.is_refused]
+    uninvoiced_labor = [l for l in ticket.labor_entries if not l.invoiced and not l.is_refused]
     technicians = _technicians(g.current_org_id)
     # Change-equipment dropdown: scope to the ticket's customer when it has one.
     units = _service_units(g.current_org_id, customer_id=ticket.customer_id)
@@ -82,20 +146,56 @@ def view(ticket_id):
     # someone else or since moved into for-sale inventory.
     if ticket.unit and ticket.unit not in units:
         units = [ticket.unit] + units
+
+    # Parts/labor not assigned to any specific repair - the "General /
+    # Unassigned" bucket shown alongside ticket.repairs in the template.
+    unassigned_parts = [p for p in ticket.parts_used if p.repair_id is None]
+    unassigned_labor = [l for l in ticket.labor_entries if l.repair_id is None]
+
+    # One-hop prefill from the Inventory lookup page's "Attach to Ticket" action.
+    prefill_part = None
+    prefill_part_price = None
+    prefill_qty = request.args.get('prefill_qty', 1, type=int)
+    prefill_part_id = request.args.get('prefill_part_id', type=int)
+    if prefill_part_id:
+        prefill_part = PartInventory.query.filter_by(id=prefill_part_id, organization_id=g.current_org_id).first()
+        if prefill_part:
+            prefill_part_price = effective_unit_price(prefill_part)
+
     return render_template('service_tickets/detail.html', ticket=ticket, statuses=STATUSES,
                             technicians=technicians, units=units,
-                            uninvoiced_parts=uninvoiced_parts, uninvoiced_labor=uninvoiced_labor)
+                            uninvoiced_parts=uninvoiced_parts, uninvoiced_labor=uninvoiced_labor,
+                            unassigned_parts=unassigned_parts, unassigned_labor=unassigned_labor,
+                            prefill_part=prefill_part, prefill_qty=prefill_qty, prefill_part_price=prefill_part_price,
+                            can_send_comms=can_send_customer_comms(current_user),
+                            can_manage_ticket=can_manage_tickets(current_user, g.current_org_id),
+                            can_edit_work=(current_user.role in ('admin', 'service_manager', 'technician')),
+                            ticket_closed=(ticket.status == 'Closed'),
+                            ticket_history=_ticket_history(ticket.id))
+
+
+def _ticket_history(ticket_id):
+    from app.core.models import AuditLog
+    return (AuditLog.query
+            .filter_by(organization_id=g.current_org_id, resource_type='ServiceTicket', resource_id=str(ticket_id))
+            .order_by(AuditLog.timestamp)
+            .all())
 
 
 @service_tickets_bp.route('/<int:ticket_id>/status', methods=['POST'])
 @login_required
 def update_status(ticket_id):
+    if not can_manage_tickets(current_user, g.current_org_id):
+        abort(403)
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
     new_status = request.form.get('status')
     if new_status in STATUSES:
+        old_status = ticket.status
         ticket.status = new_status
         if new_status == 'Closed':
             ticket.closed_date = datetime.utcnow()
+        audit.record_change('ServiceTicket', ticket.id, 'status', old_status, new_status,
+                             org_id=g.current_org_id, user_id=current_user.id)
         db.session.commit()
         flash(f"Status updated to {new_status}.", "success")
     return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
@@ -104,7 +204,12 @@ def update_status(ticket_id):
 @service_tickets_bp.route('/<int:ticket_id>/technician', methods=['POST'])
 @login_required
 def update_technician(ticket_id):
+    if not can_manage_tickets(current_user, g.current_org_id):
+        abort(403)
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
     tech_id = request.form.get('technician_id', '').strip()
     if tech_id:
         tech = User.query.filter_by(id=int(tech_id), organization_id=g.current_org_id).first()
@@ -121,10 +226,214 @@ def update_technician(ticket_id):
     return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
 
 
+@service_tickets_bp.route('/<int:ticket_id>/reported-issue', methods=['POST'])
+@login_required
+@role_required('service_manager', 'technician')
+def update_reported_issue(ticket_id):
+    """Edits 'work requested' - audit-logged (old -> new) rather than a
+    silent overwrite, per the service-manager/technician workflow."""
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
+    new_text = request.form.get('reported_issue', '').strip()
+    old_text = ticket.reported_issue or ''
+    if new_text != old_text:
+        ticket.reported_issue = new_text
+        audit.record_change('ServiceTicket', ticket.id, 'reported_issue', old_text, new_text,
+                             org_id=g.current_org_id, user_id=current_user.id)
+        db.session.commit()
+        flash('Reported issue updated.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id) + '#reported-issue')
+
+
+@service_tickets_bp.route('/<int:ticket_id>/flag-review', methods=['POST'])
+@login_required
+def flag_for_review(ticket_id):
+    """Any staff - typically a technician - can flag a ticket for the
+    service manager's attention without needing elevated permissions."""
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    ticket.needs_review = True
+    ticket.review_note = request.form.get('review_note', '').strip() or None
+    db.session.commit()
+    flash('Flagged for service manager review.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+@service_tickets_bp.route('/<int:ticket_id>/clear-review', methods=['POST'])
+@login_required
+def clear_review_flag(ticket_id):
+    if not can_manage_tickets(current_user, g.current_org_id):
+        abort(403)
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    ticket.needs_review = False
+    ticket.review_note = None
+    db.session.commit()
+    flash('Review flag cleared.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+# ====== REPAIRS (distinct jobs within a ticket - e.g. "General Service" vs "Carb Overhaul") ======
+
+@service_tickets_bp.route('/<int:ticket_id>/repairs/add', methods=['POST'])
+@login_required
+@role_required('service_manager', 'technician')
+def add_repair(ticket_id):
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
+    name = request.form.get('name', '').strip()
+    if not name:
+        flash('Give the repair a name.', 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+    max_sort = db.session.query(db.func.max(ServiceTicketRepair.sort_order)).filter_by(service_ticket_id=ticket.id).scalar() or 0
+    repair = ServiceTicketRepair(
+        organization_id=g.current_org_id, service_ticket_id=ticket.id, name=name,
+        sort_order=max_sort + 1, created_by=current_user.id,
+    )
+    db.session.add(repair)
+    db.session.commit()
+    flash(f'Repair "{name}" added.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+@service_tickets_bp.route('/<int:ticket_id>/repairs/<int:repair_id>/edit', methods=['POST'])
+@login_required
+@role_required('service_manager', 'technician')
+def edit_repair(ticket_id, repair_id):
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
+    repair = ServiceTicketRepair.query.filter_by(id=repair_id, service_ticket_id=ticket.id).first_or_404()
+    name = request.form.get('name', '').strip()
+    if name:
+        repair.name = name
+    repair.work_performed = request.form.get('work_performed', '').strip() or None
+    # A checkbox sends nothing at all when unchecked (not "0"), so presence
+    # of the field is what matters here, not its literal value.
+    if request.form.get('mark_completed') and not repair.completed_at:
+        repair.completed_at = datetime.utcnow()
+    elif not request.form.get('mark_completed'):
+        repair.completed_at = None
+    db.session.commit()
+    flash(f'Repair "{repair.name}" updated.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+@service_tickets_bp.route('/<int:ticket_id>/repairs/<int:repair_id>/approval', methods=['POST'])
+@login_required
+@role_required('service_manager', 'technician')
+def set_repair_approval(ticket_id, repair_id):
+    """Records the customer's decision on one specific repair - approved or
+    refused - separately from the ticket's overall status and from the
+    tech's own "completed" flag. A refused repair's parts/labor are excluded
+    from invoicing (see pos.new_service_invoice / service_tickets.view)."""
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
+    repair = ServiceTicketRepair.query.filter_by(id=repair_id, service_ticket_id=ticket.id).first_or_404()
+    status = request.form.get('approval_status', '').strip()
+    if status not in ('pending', 'approved', 'refused'):
+        flash('Invalid approval status.', 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+    repair.approval_status = status
+    db.session.commit()
+    flash(f'Repair "{repair.name}" marked {status}.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+@service_tickets_bp.route('/<int:ticket_id>/repairs/<int:repair_id>/delete', methods=['POST'])
+@login_required
+@role_required('service_manager')
+def delete_repair(ticket_id, repair_id):
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
+    repair = ServiceTicketRepair.query.filter_by(id=repair_id, service_ticket_id=ticket.id).first_or_404()
+    if any(p.invoiced for p in repair.parts) or any(l.invoiced for l in repair.labor_entries):
+        flash("Can't delete a repair with already-invoiced parts/labor.", 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+    # Orphan its parts/labor back to "General / Unassigned" rather than
+    # cascade-deleting them - deleting a repair shouldn't delete real work.
+    for p in repair.parts:
+        p.repair_id = None
+    for l in repair.labor_entries:
+        l.repair_id = None
+    db.session.delete(repair)
+    db.session.commit()
+    flash('Repair deleted.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id))
+
+
+# ====== CUSTOMER COMMUNICATIONS (calls/emails/texts, logged) ======
+
+@service_tickets_bp.route('/<int:ticket_id>/communications/log', methods=['POST'])
+@login_required
+def log_communication(ticket_id):
+    """Manual log entry - a call made, or any channel noted by hand.
+    channel='text' is accepted here (a staff member texting from their own
+    phone and logging it) even though there's no automated send path yet."""
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    channel = request.form.get('channel', '').strip()
+    if channel not in ('call', 'email', 'text'):
+        flash('Select a channel.', 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id) + '#communications')
+    db.session.add(CommunicationLog(
+        organization_id=g.current_org_id, customer_id=ticket.customer_id, service_ticket_id=ticket.id,
+        channel=channel, direction=request.form.get('direction', 'outbound'),
+        subject=request.form.get('subject', '').strip() or None,
+        body=request.form.get('body', '').strip() or None,
+        recipient=request.form.get('recipient', '').strip() or None,
+        user_id=current_user.id,
+    ))
+    db.session.commit()
+    flash('Communication logged.', 'success')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id) + '#communications')
+
+
+@service_tickets_bp.route('/<int:ticket_id>/communications/email', methods=['POST'])
+@login_required
+def email_ticket_update(ticket_id):
+    """Emails the customer an estimate or a work-performed update, gated by
+    can_send_customer_comms (admin/service_manager always, or a technician
+    an admin has explicitly flagged) - checked here server-side, not just
+    hidden client-side."""
+    if not can_send_customer_comms(current_user):
+        abort(403)
+    ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    kind = request.form.get('kind', 'update')
+    recipient = request.form.get('recipient_email', '').strip() or (ticket.customer.email if ticket.customer else '')
+    if not recipient:
+        flash('No email on file - enter one to send.', 'danger')
+        return redirect(url_for('service_tickets.view', ticket_id=ticket.id) + '#communications')
+
+    from app.core.email import send_service_ticket_email
+    ok = send_service_ticket_email(ticket, recipient, g.current_org, kind=kind)
+    if ok:
+        db.session.add(CommunicationLog(
+            organization_id=g.current_org_id, customer_id=ticket.customer_id, service_ticket_id=ticket.id,
+            channel='email', direction='outbound',
+            subject=f"{'Estimate' if kind == 'estimate' else 'Service Update'} - Ticket #{ticket.id}",
+            recipient=recipient, user_id=current_user.id,
+        ))
+        db.session.commit()
+        flash(f'{"Estimate" if kind == "estimate" else "Update"} emailed to {recipient}.', 'success')
+    else:
+        flash(f'Could not send the email to {recipient}. Check the mail configuration and try again.', 'danger')
+    return redirect(url_for('service_tickets.view', ticket_id=ticket.id) + '#communications')
+
+
 @service_tickets_bp.route('/<int:ticket_id>/unit', methods=['POST'])
 @login_required
 def update_unit(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
     unit_id = request.form.get('unit_id', '').strip()
     if unit_id:
         unit = Unit.query.filter_by(id=int(unit_id), organization_id=g.current_org_id).first()
@@ -199,6 +508,7 @@ def add_note(ticket_id):
     db.session.add(ServiceTicketNote(
         organization_id=g.current_org_id, service_ticket_id=ticket.id,
         user_id=current_user.id, body=body,
+        internal_only=bool(request.form.get('internal_only')),
     ))
     db.session.commit()
     flash("Note added.", "success")
@@ -209,6 +519,9 @@ def add_note(ticket_id):
 @login_required
 def add_part(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
 
     part_inventory_id = request.form.get('part_inventory_id', '').strip()
     force = request.form.get('force_in_hand') in ('1', 'on', 'true', 'yes')
@@ -229,9 +542,10 @@ def add_part(ticket_id):
         except InvalidOperation:
             price_override = None
 
+    repair_id = request.form.get('repair_id', '').strip()
     stp = ServiceTicketPart(
         organization_id=g.current_org_id, service_ticket_id=ticket.id,
-        quantity=quantity,
+        quantity=quantity, repair_id=int(repair_id) if repair_id else None,
     )
 
     if part_inventory_id:
@@ -259,7 +573,10 @@ def add_part(ticket_id):
             db.session.flush()
             stp.po_line_item_id = po_line.id
             if ticket.status in ('Received', 'In Progress'):
+                old_status = ticket.status
                 ticket.status = 'Waiting on Parts'
+                audit.record_change('ServiceTicket', ticket.id, 'status', old_status, 'Waiting on Parts',
+                                     org_id=g.current_org_id, user_id=current_user.id)
             db.session.commit()
             flash(f"Part added. {short} special-ordered from {vendor.name} "
                   f"(draft PO #{po_line.purchase_order.po_number}).", 'info')
@@ -296,6 +613,9 @@ def add_part(ticket_id):
 @login_required
 def delete_part(ticket_id, part_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
     part = ServiceTicketPart.query.filter_by(id=part_id, service_ticket_id=ticket.id).first_or_404()
     if part.invoiced:
         flash("Can't remove a part that's already been invoiced.", 'danger')
@@ -304,6 +624,17 @@ def delete_part(ticket_id, part_id):
         from app.core.purchasing_service import reverse_part_sale
         reverse_part_sale(part.part, part.quantity, part.po_line_item)
     db.session.delete(part)
+
+    # If this was the last part still on order and the ticket was auto-bumped
+    # to "Waiting on Parts" for exactly that reason, revert it rather than
+    # leaving a stale status with nothing actually on order anymore.
+    still_on_order = any(p.id != part.id and p.on_order for p in ticket.parts_used)
+    if not still_on_order and ticket.status == 'Waiting on Parts':
+        old_status = ticket.status
+        ticket.status = 'In Progress'
+        audit.record_change('ServiceTicket', ticket.id, 'status', old_status, 'In Progress',
+                             org_id=g.current_org_id, user_id=current_user.id)
+
     db.session.commit()
     flash('Part removed.', 'success')
     return redirect(url_for('service_tickets.view', ticket_id=ticket_id))
@@ -313,6 +644,9 @@ def delete_part(ticket_id, part_id):
 @login_required
 def add_labor(ticket_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
 
     rate_raw = request.form.get('rate', '').strip()
     try:
@@ -329,9 +663,11 @@ def add_labor(ticket_id):
         flash('Hours must be greater than 0.', 'danger')
         return redirect(url_for('service_tickets.view', ticket_id=ticket_id))
 
+    repair_id = request.form.get('repair_id', '').strip()
     db.session.add(ServiceTicketLabor(
         organization_id=g.current_org_id, service_ticket_id=ticket.id, user_id=current_user.id,
         hours_spent=hours, rate_at_time_of_log=rate, description=request.form.get('description', '').strip(),
+        repair_id=int(repair_id) if repair_id else None,
     ))
     db.session.commit()
     flash('Labor entry added.', 'success')
@@ -342,6 +678,9 @@ def add_labor(ticket_id):
 @login_required
 def delete_labor(ticket_id, labor_id):
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=g.current_org_id).first_or_404()
+    guard = _reject_if_closed(ticket)
+    if guard:
+        return guard
     labor = ServiceTicketLabor.query.filter_by(id=labor_id, service_ticket_id=ticket.id).first_or_404()
     if labor.invoiced:
         flash("Can't remove labor that's already been invoiced.", 'danger')

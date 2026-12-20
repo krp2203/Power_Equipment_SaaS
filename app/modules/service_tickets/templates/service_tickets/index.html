@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% block title %}Service Tickets{% endblock %}
 {% block content %}
 <div class="container-fluid py-4">
@@ -7,12 +7,52 @@
         <a href="{{ url_for('service_tickets.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>New Ticket</a>
     </div>
 
-    <div class="btn-group mb-3">
-        <a href="{{ url_for('service_tickets.index', status='Open') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'Open' else 'btn-outline-primary' }}">Open</a>
+    {% if restricted_to_self %}
+    <div class="alert alert-light border small mb-3"><i class="bi bi-person-check me-1"></i>Showing tickets assigned to you.</div>
+    {% endif %}
+
+    <div class="row g-2 mb-3">
+        <div class="col-sm-7 col-md-4">
+            <form method="GET" class="input-group input-group-sm">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                {% if tech_filter and not restricted_to_self %}<input type="hidden" name="tech" value="{{ tech_filter }}">{% endif %}
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search customer name/company or unit serial…">
+                <button class="btn btn-outline-primary">Search</button>
+                {% if q %}<a href="{{ url_for('service_tickets.index', status=status_filter, tech=tech_filter) }}" class="btn btn-outline-secondary">Clear</a>{% endif %}
+            </form>
+        </div>
+        {% if not restricted_to_self %}
+        <div class="col-sm-5 col-md-3">
+            <form method="GET" class="input-group input-group-sm">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                <input type="hidden" name="q" value="{{ q }}">
+                <span class="input-group-text">Tech</span>
+                <select name="tech" class="form-select" onchange="this.form.submit()">
+                    <option value="">All</option>
+                    <option value="unassigned" {% if tech_filter == 'unassigned' %}selected{% endif %}>Unassigned</option>
+                    {% for tech in technicians %}
+                    <option value="{{ tech.id }}" {% if tech_filter == tech.id|string %}selected{% endif %}>{{ ([tech.first_name, tech.last_name]|select|join(' ')) or tech.username }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+        {% endif %}
+        <div class="col-sm-5 col-md-3">
+            <form method="GET" action="#" class="input-group input-group-sm" onsubmit="return jumpToTicket(event)">
+                <span class="input-group-text">#</span>
+                <input type="number" min="1" id="jumpTicketInput" class="form-control" placeholder="Jump to ticket #...">
+                <button class="btn btn-outline-primary">Go</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="btn-group mb-3 flex-wrap">
+        <a href="{{ url_for('service_tickets.index', status='Open', q=q, tech=tech_filter) }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'Open' else 'btn-outline-primary' }}">Open</a>
         {% for s in statuses %}
-        <a href="{{ url_for('service_tickets.index', status=s) }}" class="btn btn-sm {{ 'btn-primary' if status_filter == s else 'btn-outline-primary' }}">{{ s }}</a>
+        <a href="{{ url_for('service_tickets.index', status=s, q=q, tech=tech_filter) }}" class="btn btn-sm {{ 'btn-primary' if status_filter == s else 'btn-outline-primary' }}">{{ s }}</a>
         {% endfor %}
-        <a href="{{ url_for('service_tickets.index', status='All') }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'All' else 'btn-outline-primary' }}">All</a>
+        <a href="{{ url_for('service_tickets.index', status='All', q=q, tech=tech_filter) }}" class="btn btn-sm {{ 'btn-primary' if status_filter == 'All' else 'btn-outline-primary' }}">All</a>
     </div>
 
     <div class="card shadow-sm">
@@ -24,11 +64,12 @@
                     <tr onclick="window.location='{{ url_for('service_tickets.view', ticket_id=t.id) }}'" style="cursor:pointer;">
                         <td class="font-monospace">#{{ t.id }}</td>
                         <td>
-                            {% if t.status == 'Received' %}<span class="badge bg-secondary">{{ t.status }}</span>
-                            {% elif t.status == 'In Progress' %}<span class="badge bg-info text-dark">{{ t.status }}</span>
-                            {% elif t.status == 'Waiting on Parts' %}<span class="badge bg-warning text-dark">{{ t.status }}</span>
+                            {% if t.status in ('Received', 'Estimate') %}<span class="badge bg-secondary">{{ t.status }}</span>
+                            {% elif t.status in ('Waiting Approval', 'Waiting on Parts') %}<span class="badge bg-warning text-dark">{{ t.status }}</span>
+                            {% elif t.status in ('Approved', 'In Progress') %}<span class="badge bg-info text-dark">{{ t.status }}</span>
                             {% elif t.status == 'Ready for Pickup' %}<span class="badge bg-success">{{ t.status }}</span>
                             {% else %}<span class="badge bg-dark">{{ t.status }}</span>{% endif %}
+                            {% if t.needs_review %}<span class="badge bg-warning text-dark" title="Flagged for review"><i class="bi bi-flag-fill"></i></span>{% endif %}
                         </td>
                         <td>{{ t.customer.name if t.customer else '-' }}</td>
                         <td>{{ ([t.unit.manufacturer, t.unit.model_number]|select|join(' ')) if t.unit else '-' }}</td>
@@ -44,4 +85,12 @@
         </div>
     </div>
 </div>
+<script>
+function jumpToTicket(e) {
+    e.preventDefault();
+    const n = parseInt(document.getElementById('jumpTicketInput').value, 10);
+    if (n) window.location = {{ url_for('service_tickets.view', ticket_id=999999)|tojson }}.replace('999999', n);
+    return false;
+}
+</script>
 {% endblock %}

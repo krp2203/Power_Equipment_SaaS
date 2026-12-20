@@ -4,10 +4,11 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from . import pos_bp
 from app.core.models import (Customer, Invoice, InvoiceLineItem, ServiceTicket, ServiceTicketPart,
-                             ServiceTicketLabor, PartInventory, Unit, PurchaseOrderLineItem)
+                             ServiceTicketLabor, PartInventory, Unit, PurchaseOrderLineItem, FinancingLender)
 from app.core.extensions import db
 from app.core.invoicing_service import next_invoice_number, recalculate_invoice_totals
 from app.core.purchasing_service import apply_part_sale, reverse_part_sale
+from app.core import payment_service
 from .forms import CustomerForm
 
 
@@ -16,6 +17,20 @@ from .forms import CustomerForm
 def hub():
     recent_invoices = Invoice.query.filter_by(organization_id=g.current_org.id).order_by(Invoice.created_at.desc()).limit(10).all()
     return render_template('pos/hub.html', recent_invoices=recent_invoices)
+
+
+# ====== POS INVENTORY (counter-speed lookup onto the same Inventory data) ======
+
+@pos_bp.route('/inventory')
+@login_required
+def inventory():
+    """Fast lookup view for the counter - same PartInventory/Unit rows the
+    back-office Inventory module manages, just a quicker UI for finding
+    something and adding it straight to a sale or a service ticket. Search
+    is done client-side via the existing inventory.search_parts/
+    search_units AJAX endpoints (same ones the New Sale part picker
+    already uses)."""
+    return render_template('pos/inventory.html')
 
 
 # ====== CUSTOMERS ======
@@ -94,6 +109,38 @@ def _get_org_tax_rate(org):
     return org.default_tax_rate
 
 
+def _record_payments_from_form(invoice):
+    """Reads the parallel payment_method[]/payment_amount[]/payment_reference[]/
+    payment_tendered[] arrays (same convention as the line-item arrays) and
+    records each as an InvoicePayment. Returns how many were recorded.
+    Skips rows with no method or a non-positive amount (e.g. a blank
+    trailing row left over from the UI)."""
+    methods = request.form.getlist('payment_method[]')
+    amounts = request.form.getlist('payment_amount[]')
+    references = request.form.getlist('payment_reference[]')
+    tendereds = request.form.getlist('payment_tendered[]')
+
+    count = 0
+    for i in range(len(methods)):
+        method = (methods[i] or '').strip()
+        if not method:
+            continue
+        try:
+            amount = Decimal(amounts[i] or '0')
+        except InvalidOperation:
+            continue
+        if amount <= 0:
+            continue
+        reference = references[i] if i < len(references) else ''
+        tendered = tendereds[i] if i < len(tendereds) else ''
+        payment_service.record_payment(
+            invoice, method, amount,
+            reference=reference, tendered_amount=tendered or None, user=current_user,
+        )
+        count += 1
+    return count
+
+
 def _parse_discount_percent():
     """Reads and clamps the checkout 'discount_percent' field, if present."""
     raw = request.form.get('discount_percent', '').strip()
@@ -114,8 +161,9 @@ def new_service_invoice(ticket_id):
     org = g.current_org
     ticket = ServiceTicket.query.filter_by(id=ticket_id, organization_id=org.id).first_or_404()
 
-    uninvoiced_parts = [p for p in ticket.parts_used if not p.invoiced]
-    uninvoiced_labor = [l for l in ticket.labor_entries if not l.invoiced]
+    # Refused repairs' parts/labor are never invoiced - see ServiceTicketPart/Labor.is_refused.
+    uninvoiced_parts = [p for p in ticket.parts_used if not p.invoiced and not p.is_refused]
+    uninvoiced_labor = [l for l in ticket.labor_entries if not l.invoiced and not l.is_refused]
 
     if not uninvoiced_parts and not uninvoiced_labor:
         flash("This ticket has no un-invoiced parts or labor.", "warning")
@@ -246,6 +294,13 @@ def new_sale():
         if invoice_type == 'whole_good' and any(lt == 'part' for lt, *_ in line_data):
             invoice_type = 'mixed'
 
+        financing_lender_id = None
+        if invoice_type in ('whole_good', 'mixed'):
+            raw_lender_id = request.form.get('financing_lender_id', '').strip()
+            if raw_lender_id:
+                lender = FinancingLender.query.filter_by(id=int(raw_lender_id), organization_id=org.id).first()
+                financing_lender_id = lender.id if lender else None
+
         invoice = Invoice(
             organization_id=org.id,
             invoice_number=next_invoice_number(org.id),
@@ -259,6 +314,7 @@ def new_sale():
             status='unpaid',
             tax_rate=Decimal('0') if (customer and customer.tax_exempt) else tax_rate,
             discount_percent=_parse_discount_percent(),
+            financing_lender_id=financing_lender_id,
             created_by=current_user.id,
         )
         db.session.add(invoice)
@@ -300,11 +356,23 @@ def new_sale():
 
         db.session.flush()
         recalculate_invoice_totals(invoice)
+
+        payments_recorded = 0
+        if request.form.get('collect_payment') == '1':
+            try:
+                payments_recorded = _record_payments_from_form(invoice)
+            except ValueError as e:
+                db.session.rollback()
+                flash(f"Payment not recorded: {e}", "danger")
+                return redirect(url_for('pos.new_sale'))
+
         db.session.commit()
         sold_note = " Unit(s) marked Sold." if sold_units else ""
         msg = f"Invoice #{invoice.invoice_number} created.{sold_note}"
         if special_orders:
             msg += " Special-ordered: " + "; ".join(special_orders) + "."
+        if payments_recorded:
+            msg += f" Payment recorded - invoice is now {invoice.status}."
         flash(msg, "success")
         if needs_vendor:
             flash("No vendor is mapped for: " + ", ".join(sorted(set(needs_vendor)))
@@ -319,7 +387,12 @@ def new_sale():
     # a dealer can have 100k+ of them, so they are never bulk-loaded into the page.
     units = Unit.query.filter_by(organization_id=org.id, status='Available').order_by(Unit.manufacturer).all()
     default_tax_rate = _get_org_tax_rate(org)
-    return render_template('pos/new_sale.html', units=units, default_tax_rate=default_tax_rate)
+    financing_lenders = (FinancingLender.query
+                         .filter_by(organization_id=org.id, is_active=True)
+                         .order_by(FinancingLender.is_preferred.desc(), FinancingLender.sort_order)
+                         .all())
+    return render_template('pos/new_sale.html', units=units, default_tax_rate=default_tax_rate,
+                            financing_lenders=financing_lenders, payment_methods=payment_service.VALID_METHODS)
 
 
 # ====== INVOICE LIST / DETAIL / PAYMENT ======
@@ -342,24 +415,31 @@ def view_invoice(invoice_id):
     return render_template('pos/invoice_detail.html', invoice=invoice)
 
 
-@pos_bp.route('/invoices/<int:invoice_id>/mark-paid', methods=['POST'])
+@pos_bp.route('/invoices/<int:invoice_id>/record-payment', methods=['POST'])
 @login_required
-def mark_paid(invoice_id):
+def record_payment(invoice_id):
+    """Logs one or more tenders against an invoice - record-only, no card
+    processor is called. Supports split/partial payment (several rows in
+    one submit) and a cash tendered/change-due calc. Replaces the old
+    single-method mark_paid."""
     invoice = Invoice.query.filter_by(id=invoice_id, organization_id=g.current_org.id).first_or_404()
-    payment_method = request.form.get('payment_method', '').strip()
-    payment_reference = request.form.get('payment_reference', '').strip()
-
-    if not payment_method:
-        flash("Select a payment method.", "danger")
+    if invoice.status == 'void':
+        flash("This invoice is void - it can't take a payment.", "danger")
         return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
 
-    invoice.status = 'paid'
-    invoice.payment_method = payment_method
-    invoice.payment_reference = payment_reference or None
-    invoice.paid_amount = invoice.total
-    invoice.paid_at = datetime.utcnow()
+    try:
+        count = _record_payments_from_form(invoice)
+    except ValueError as e:
+        db.session.rollback()
+        flash(f"Payment not recorded: {e}", "danger")
+        return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
+
+    if not count:
+        flash("Select a payment method and enter an amount.", "danger")
+        return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
+
     db.session.commit()
-    flash(f"Invoice #{invoice.invoice_number} marked paid.", "success")
+    flash(f"Invoice #{invoice.invoice_number} is now {invoice.status}.", "success")
     return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
 
 
@@ -370,8 +450,8 @@ def void_invoice(invoice_id):
     if invoice.status == 'void':
         flash("That invoice is already voided.", "info")
         return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
-    if invoice.status == 'paid':
-        flash("Paid invoices can't be voided. Refund it first.", "danger")
+    if invoice.status in ('paid', 'partial'):
+        flash("Paid/partially-paid invoices can't be voided. Refund it first.", "danger")
         return redirect(url_for('pos.view_invoice', invoice_id=invoice.id))
 
     notes = []

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% block title %}Equipment{% endblock %}
 {% block content %}
 <div class="container-fluid py-4">
@@ -48,7 +48,10 @@
                                 {% elif u.owner_name %}{{ u.owner_name }}<span class="text-muted small"> (unlinked)</span>
                                 {% else %}<span class="text-muted">—</span>{% endif %}
                             </td>
-                            <td class="text-end"><a href="{{ url_for('equipment.edit', unit_id=u.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a></td>
+                            <td class="text-end">
+                                <a href="{{ url_for('service_tickets.create', unit_id=u.id, customer_id=u.customer_id) }}" class="btn btn-sm btn-outline-success"><i class="bi bi-wrench-adjustable"></i> Start Service Ticket</a>
+                                <a href="{{ url_for('equipment.edit', unit_id=u.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
+                            </td>
                         </tr>
                         {% else %}
                         <tr><td colspan="6" class="text-center text-muted py-4">

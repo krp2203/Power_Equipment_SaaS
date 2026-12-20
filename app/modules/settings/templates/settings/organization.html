@@ -353,9 +353,12 @@
                                                 <td class="small">{{ u.email or 'N/A' }}</td>
                                                 <td>
                                                     <span
-                                                        class="badge {% if u.role == 'admin' %}bg-dark{% elif u.role == 'technician' %}bg-primary{% else %}bg-secondary{% endif %}">
+                                                        class="badge {% if u.role == 'admin' %}bg-dark{% elif u.role == 'service_manager' %}bg-info text-dark{% elif u.role == 'technician' %}bg-success{% else %}bg-secondary{% endif %}">
                                                         {{ u.role|upper }}
                                                     </span>
+                                                    {% if u.role == 'technician' and u.can_send_customer_comms %}
+                                                    <span class="badge bg-light text-dark border" title="Can email customers directly">✉</span>
+                                                    {% endif %}
                                                 </td>
                                                 <td class="text-end">
                                                     <div class="btn-group">
@@ -364,6 +367,7 @@
                                                             data-bs-toggle="modal" data-bs-target="#editUserModal"
                                                             data-user-id="{{ u.id }}" data-username="{{ u.username }}"
                                                             data-email="{{ u.email }}" data-role="{{ u.role }}"
+                                                            data-can-send-comms="{{ '1' if u.can_send_customer_comms else '' }}"
                                                             title="Edit User">
                                                             <i class="bi bi-pencil"></i>
                                                         </button>
@@ -456,6 +460,11 @@
                     <div class="mb-3">
                         {{ wtf.form_field(add_user_form.role) }}
                     </div>
+                    <div class="mb-3 form-check">
+                        {{ add_user_form.can_send_customer_comms(class="form-check-input") }}
+                        {{ add_user_form.can_send_customer_comms.label(class="form-check-label") }}
+                        <div class="form-text">{{ add_user_form.can_send_customer_comms.description }}</div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -483,6 +492,11 @@
                     </div>
                     <div class="mb-3">
                         {{ wtf.form_field(edit_user_form.role) }}
+                    </div>
+                    <div class="mb-3 form-check">
+                        {{ edit_user_form.can_send_customer_comms(class="form-check-input") }}
+                        {{ edit_user_form.can_send_customer_comms.label(class="form-check-label") }}
+                        <div class="form-text">{{ edit_user_form.can_send_customer_comms.description }}</div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -533,6 +547,7 @@
                 const username = button.getAttribute('data-username');
                 const email = button.getAttribute('data-email');
                 const role = button.getAttribute('data-role');
+                const canSendComms = button.getAttribute('data-can-send-comms') === '1';
 
                 const form = editUserModal.querySelector('#editUserForm');
                 form.action = `/settings/users/${userId}/edit`;
@@ -540,6 +555,7 @@
                 editUserModal.querySelector('#edit-username-display').textContent = username;
                 editUserModal.querySelector('input[name="email"]').value = email;
                 editUserModal.querySelector('select[name="role"]').value = role;
+                editUserModal.querySelector('input[name="can_send_customer_comms"]').checked = canSendComms;
             });
         }
 

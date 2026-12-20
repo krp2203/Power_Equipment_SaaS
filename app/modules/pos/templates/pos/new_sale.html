@@ -1,11 +1,13 @@
-{% extends "base.html" %}
+{% extends "base_pos.html" %}
 {% from "shared/customer_picker.html" import customer_picker, customer_picker_scripts %}
 {% from "shared/part_picker.html" import part_picker_scripts %}
 {% block title %}New Sale{% endblock %}
 {% block content %}
 <div class="container py-4">
     <h1><i class="bi bi-cash-coin me-2"></i>New Sale</h1>
-    <p class="text-muted">Ring up any mix of parts and whole goods on one ticket.</p>
+    <p class="text-muted">Ring up any mix of parts and whole goods on one ticket.
+        <a href="{{ url_for('pos.new_sale', new=1) }}" class="small">Start New Sale (clear this one)</a>
+    </p>
 
 
     <form method="POST" id="saleForm">
@@ -44,7 +46,21 @@
             </div>
         </div>
 
-        <div class="card shadow-sm mb-4" style="max-width:400px;">
+        <div class="card shadow-sm mb-4" id="financingCard" style="max-width:500px; display:none;">
+            <div class="card-header">Financing (whole-good sale)</div>
+            <div class="card-body">
+                <label class="form-label">Lender</label>
+                <select name="financing_lender_id" class="form-select">
+                    <option value="">-- Not financed / paying outright --</option>
+                    {% for lender in financing_lenders %}
+                    <option value="{{ lender.id }}" {% if lender.is_preferred %}selected{% endif %}>{{ lender.name }}{% if lender.is_preferred %} (preferred){% endif %}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">Just a record of which lender the customer was offered/chose - no application is submitted from here.</div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-4" style="max-width:500px;">
             <div class="card-body">
                 <div class="mb-2 d-flex justify-content-between"><span>Subtotal</span><span id="subtotalDisplay">$0.00</span></div>
                 <div class="mb-2 d-flex justify-content-between align-items-center">
@@ -60,6 +76,25 @@
             </div>
         </div>
 
+        <div class="card shadow-sm mb-4" style="max-width:600px;">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                Payment
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="collectPaymentToggle" name="collect_payment" value="1" checked onchange="togglePaymentSection()">
+                    <label class="form-check-label small" for="collectPaymentToggle">Collect payment now</label>
+                </div>
+            </div>
+            <div class="card-body" id="paymentSection">
+                <div class="mb-2 text-muted">Remaining to collect: <strong id="payRemaining">$0.00</strong></div>
+                <table class="table table-sm" id="payTable">
+                    <thead><tr><th>Method</th><th>Amount</th><th>Reference</th><th>Cash Tendered</th><th></th></tr></thead>
+                    <tbody id="payBody"></tbody>
+                </table>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="payAddRow()"><i class="bi bi-plus"></i> Add Tender</button>
+                <div class="form-text">Charge the card on your own terminal/app as usual - this just logs what was collected. Not collecting now leaves the invoice unpaid for later (e.g. invoiced/commercial accounts).</div>
+            </div>
+        </div>
+
         <button type="submit" class="btn btn-success">Create Invoice</button>
         <a href="{{ url_for('pos.hub') }}" class="btn btn-outline-secondary">Cancel</a>
     </form>
@@ -67,11 +102,12 @@
 
 {{ customer_picker_scripts() }}
 {{ part_picker_scripts(url_for('inventory.search_parts')) }}
+<script src="{{ url_for('static', filename='js/pos_cart.js') }}"></script>
 <script>
 const UNITS = [{% for u in units %}{id: {{ u.id }}, label: {{ ((u.year|string if u.year else '') + ' ' + (u.manufacturer or '') + ' ' + (u.model_number or '') + ' - SN ' + (u.serial_number or 'N/A'))|tojson }}, price: {{ u.price if u.price is not none else 0 }}}{% if not loop.last %},{% endif %}{% endfor %}];
 let lineCount = 0;
 
-function addLine(type) {
+function addLine(type, prefill) {
     const idx = lineCount++;
     const tr = document.createElement('tr');
     tr.id = 'line-' + idx;
@@ -118,6 +154,21 @@ function addLine(type) {
             }
         );
     }
+
+    // Rehydrating from the PosCart (e.g. "Add to Sale" from the Inventory
+    // lookup page) - fill the fields directly rather than re-running search.
+    if (prefill) {
+        if (prefill.ref_id) document.getElementById('refid-' + idx).value = prefill.ref_id;
+        if (prefill.desc) document.getElementById('desc-' + idx).value = prefill.desc;
+        if (prefill.qty) document.getElementById('qty-' + idx).value = prefill.qty;
+        if (prefill.price) document.getElementById('price-' + idx).value = prefill.price;
+        if (type === 'part' && prefill.label) document.getElementById('psearch-' + idx).value = prefill.label;
+        if (type === 'whole_good' && prefill.ref_id) {
+            const sel = tr.querySelector('select');
+            if (sel) sel.value = prefill.ref_id;
+        }
+    }
+    recalc();
 }
 
 function itemChosen(idx, select) {
@@ -133,6 +184,28 @@ function itemChosen(idx, select) {
 function removeLine(idx) {
     document.getElementById('line-' + idx).remove();
     recalc();
+}
+
+function updateFinancingVisibility() {
+    const hasWholeGood = Array.from(document.querySelectorAll('input[name="line_type[]"]')).some(i => i.value === 'whole_good');
+    document.getElementById('financingCard').style.display = hasWholeGood ? 'block' : 'none';
+}
+
+function syncCart() {
+    const lines = [];
+    document.querySelectorAll('#lineBody tr').forEach(tr => {
+        const idx = tr.id.split('-')[1];
+        const type = tr.querySelector('input[name="line_type[]"]').value;
+        lines.push({
+            type: type,
+            ref_id: document.getElementById('refid-' + idx).value,
+            desc: document.getElementById('desc-' + idx).value,
+            qty: document.getElementById('qty-' + idx).value,
+            price: document.getElementById('price-' + idx).value,
+            label: type === 'part' ? (document.getElementById('psearch-' + idx) || {}).value : '',
+        });
+    });
+    PosCart.writeLines(lines);
 }
 
 function recalc() {
@@ -152,8 +225,56 @@ function recalc() {
     const taxable = subtotal - discount;
     const taxRate = parseFloat(document.getElementById('taxRateInput').value) || 0;
     const tax = taxable * taxRate / 100;
+    const total = taxable + tax;
     document.getElementById('subtotalDisplay').innerText = '$' + subtotal.toFixed(2);
-    document.getElementById('totalDisplay').innerText = '$' + (taxable + tax).toFixed(2);
+    document.getElementById('totalDisplay').innerText = '$' + total.toFixed(2);
+    updateFinancingVisibility();
+    payRecalc(total);
+    syncCart();
+}
+
+// ---- Payment section ----
+function togglePaymentSection() {
+    const on = document.getElementById('collectPaymentToggle').checked;
+    document.getElementById('paymentSection').style.display = on ? 'block' : 'none';
+    document.querySelectorAll('#payBody select, #payBody input').forEach(el => { el.disabled = !on; el.required = false; });
+}
+
+function payRowHtml() {
+    return '<tr>'
+        + '<td><select name="payment_method[]" class="form-select form-select-sm">'
+        + '<option value="">-- Select --</option><option value="cc">Credit Card</option>'
+        + '<option value="check">Check</option><option value="cash">Cash</option><option value="other">Other</option>'
+        + '</select></td>'
+        + '<td><input type="number" step="0.01" min="0.01" name="payment_amount[]" class="form-control form-control-sm pay-amount"></td>'
+        + '<td><input type="text" name="payment_reference[]" class="form-control form-control-sm"></td>'
+        + '<td><input type="number" step="0.01" min="0" name="payment_tendered[]" class="form-control form-control-sm"></td>'
+        + '<td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest(\'tr\').remove(); recalc();">&times;</button></td>'
+        + '</tr>';
+}
+
+let lastTotal = 0;
+function payAddRow() {
+    document.getElementById('payBody').insertAdjacentHTML('beforeend', payRowHtml());
+    const rows = document.querySelectorAll('#payBody tr');
+    const last = rows[rows.length - 1];
+    const entered = payTotalEntered();
+    last.querySelector('.pay-amount').value = Math.max(lastTotal - entered, 0).toFixed(2);
+    const collecting = document.getElementById('collectPaymentToggle').checked;
+    last.querySelectorAll('select, input').forEach(el => {
+        el.disabled = !collecting;
+        el.addEventListener('input', function () { payRecalc(lastTotal); });
+    });
+    payRecalc(lastTotal);
+}
+function payTotalEntered() {
+    let sum = 0;
+    document.querySelectorAll('.pay-amount').forEach(i => { sum += parseFloat(i.value) || 0; });
+    return sum;
+}
+function payRecalc(total) {
+    lastTotal = total;
+    document.getElementById('payRemaining').textContent = '$' + Math.max(total - payTotalEntered(), 0).toFixed(2);
 }
 
 function onCustomerPicked(prefix, customer) {
@@ -181,6 +302,22 @@ function onCustomerPicked(prefix, customer) {
 }
 
 CustomerPicker.init('sale');
-addLine('part');
+togglePaymentSection();
+
+(function () {
+    const forceNew = new URLSearchParams(window.location.search).get('new') === '1';
+    const cartLines = forceNew ? [] : PosCart.readLines();
+    if (forceNew) PosCart.clear();
+    if (cartLines.length) {
+        PosCart.clear();
+        cartLines.forEach(function (l) { addLine(l.type, l); });
+    } else {
+        addLine('part');
+    }
+})();
+
+document.getElementById('saleForm').addEventListener('submit', function () {
+    PosCart.clear();
+});
 </script>
 {% endblock %}
