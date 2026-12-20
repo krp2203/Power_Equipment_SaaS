@@ -14,16 +14,15 @@ from app.core import qb_csv_export, qb_iif_export
 @login_required
 def index():
     org = g.current_org
-    awaiting = (org.settings or {}).get('qb_awaiting_confirmation', {})
     return render_template(
         'qb_export/index.html',
         pending_invoices=Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None)
             .filter(Invoice.status != 'void').count(),
         pending_customers=Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count(),
         pending_parts=_invoiced_parts_query(org.id).filter(PartInventory.qb_exported_at.is_(None)).count(),
-        awaiting_invoices=bool(awaiting.get('invoices')),
-        awaiting_customers=bool(awaiting.get('customers')),
-        awaiting_parts=bool(awaiting.get('parts')),
+        awaiting_invoices=bool(_last_batch_ids(org, 'invoices')),
+        awaiting_customers=bool(_last_batch_ids(org, 'customers')),
+        awaiting_parts=bool(_last_batch_ids(org, 'parts')),
     )
 
 
@@ -71,12 +70,10 @@ def _apply_limit(query):
 def _mark_only():
     """Which button was clicked - 'Download' (generate a file, never mark
     anything exported) or 'Mark as Exported' (no file, just marks the
-    same selection exported). Keeping these as two distinct buttons - not
-    one checkbox you had to decide on before trying anything - since
-    "did this actually work in QuickBooks" is only knowable after you've
-    tried the import, not at download time. A download is just a file;
-    only a dealer who has actually gone and confirmed the import worked
-    should ever cause records to drop off the 'not yet exported' list."""
+    last-downloaded batch exported). Keeping these as two distinct
+    buttons - not one checkbox you had to decide on before trying
+    anything - since "did this actually work in QuickBooks" is only
+    knowable after you've tried the import, not at download time."""
     return request.form.get('action') == 'mark_exported'
 
 
@@ -86,16 +83,26 @@ def _mark_exported(records, now):
     db.session.commit()
 
 
-def _set_awaiting_confirmation(org, kind, value):
-    """Drives the card's "waiting on you" highlight - flips on the moment
-    a batch is downloaded (so it's visually obvious there's an import to
-    go finish/confirm) and clears the moment that same batch is marked
-    exported. Stored on the org, not in the session, so it survives a
-    page reload or coming back in a new tab later - exactly the gap
-    between downloading a file and going to actually test-import it."""
+def _last_batch_ids(org, kind):
+    return (org.settings or {}).get('qb_last_batch', {}).get(kind) or []
+
+
+def _save_last_batch(org, kind, ids):
+    """Remembers the exact record IDs just downloaded for this section -
+    not the date-range/batch-size form fields, which can describe a
+    different set of rows by the time "Mark This Batch Exported" is
+    clicked. Caught for real: Customers (ordered by last_name) and Parts
+    (ordered by part_number) have no sort order that guarantees a newly
+    qualifying record lands after the already-pending ones, the way
+    Invoices' sequential invoice_number does - so re-running the same
+    query at mark time could sweep in a record that was never actually
+    downloaded/imported, while silently dropping one that was (that part
+    is harmless - it just reappears in the next download). Storing the
+    literal ID list closes that gap: "mark exported" can only ever mark
+    what was truly in the last file generated for this section."""
     settings = org.settings or {}
-    awaiting = settings.setdefault('qb_awaiting_confirmation', {})
-    awaiting[kind] = value
+    batches = settings.setdefault('qb_last_batch', {})
+    batches[kind] = list(ids)
     org.settings = settings
     flag_modified(org, 'settings')
     db.session.commit()
@@ -128,6 +135,17 @@ def export_invoices():
     org = g.current_org
     fmt = request.form.get('format', 'csv')
 
+    if _mark_only():
+        ids = _last_batch_ids(org, 'invoices')
+        if not ids:
+            flash('Nothing downloaded yet for Invoices - download a batch first, then mark it exported.', 'warning')
+            return redirect(url_for('qb_export.index'))
+        invoices = Invoice.query.filter(Invoice.organization_id == org.id, Invoice.id.in_(ids)).all()
+        _mark_exported(invoices, datetime.utcnow())
+        _save_last_batch(org, 'invoices', [])
+        flash(f'Marked {len(invoices)} invoice(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
+
     base = Invoice.query.filter_by(organization_id=org.id).filter(Invoice.status != 'void')
     query = _date_range_filter(base, Invoice.created_at)
     if query is None:
@@ -136,12 +154,6 @@ def export_invoices():
 
     if not invoices:
         flash('No invoices to export.', 'warning')
-        return redirect(url_for('qb_export.index'))
-
-    if _mark_only():
-        _mark_exported(invoices, datetime.utcnow())
-        _set_awaiting_confirmation(org, 'invoices', False)
-        flash(f'Marked {len(invoices)} invoice(s) as exported.', 'success')
         return redirect(url_for('qb_export.index'))
 
     settings = org.settings or {}
@@ -155,7 +167,7 @@ def export_invoices():
         buffer = qb_csv_export.invoices_csv(invoices)
         mimetype, ext = 'text/csv', 'csv'
 
-    _set_awaiting_confirmation(org, 'invoices', True)
+    _save_last_batch(org, 'invoices', [i.id for i in invoices])
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"invoices-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -165,6 +177,17 @@ def export_invoices():
 def export_customers():
     org = g.current_org
     fmt = request.form.get('format', 'csv')
+
+    if _mark_only():
+        ids = _last_batch_ids(org, 'customers')
+        if not ids:
+            flash('Nothing downloaded yet for Customers - download a batch first, then mark it exported.', 'warning')
+            return redirect(url_for('qb_export.index'))
+        customers = Customer.query.filter(Customer.organization_id == org.id, Customer.id.in_(ids)).all()
+        _mark_exported(customers, datetime.utcnow())
+        _save_last_batch(org, 'customers', [])
+        flash(f'Marked {len(customers)} customer(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
 
     base = Customer.query.filter_by(organization_id=org.id)
     query = _date_range_filter(base, Customer.created_at)
@@ -176,12 +199,6 @@ def export_customers():
         flash('No customers to export.', 'warning')
         return redirect(url_for('qb_export.index'))
 
-    if _mark_only():
-        _mark_exported(customers, datetime.utcnow())
-        _set_awaiting_confirmation(org, 'customers', False)
-        flash(f'Marked {len(customers)} customer(s) as exported.', 'success')
-        return redirect(url_for('qb_export.index'))
-
     if fmt == 'iif':
         buffer = qb_iif_export.customers_iif(customers)
         mimetype, ext = 'text/plain', 'iif'
@@ -189,7 +206,7 @@ def export_customers():
         buffer = qb_csv_export.customers_csv(customers)
         mimetype, ext = 'text/csv', 'csv'
 
-    _set_awaiting_confirmation(org, 'customers', True)
+    _save_last_batch(org, 'customers', [c.id for c in customers])
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"customers-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -199,6 +216,17 @@ def export_customers():
 def export_parts():
     org = g.current_org
     fmt = request.form.get('format', 'csv')
+
+    if _mark_only():
+        ids = _last_batch_ids(org, 'parts')
+        if not ids:
+            flash('Nothing downloaded yet for Parts - download a batch first, then mark it exported.', 'warning')
+            return redirect(url_for('qb_export.index'))
+        parts = PartInventory.query.filter(PartInventory.organization_id == org.id, PartInventory.id.in_(ids)).all()
+        _mark_exported(parts, datetime.utcnow())
+        _save_last_batch(org, 'parts', [])
+        flash(f'Marked {len(parts)} part(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
 
     base = _invoiced_parts_query(org.id)
     query = _date_range_filter(base, PartInventory.updated_at)
@@ -210,12 +238,6 @@ def export_parts():
         flash('No parts to export.', 'warning')
         return redirect(url_for('qb_export.index'))
 
-    if _mark_only():
-        _mark_exported(parts, datetime.utcnow())
-        _set_awaiting_confirmation(org, 'parts', False)
-        flash(f'Marked {len(parts)} part(s) as exported.', 'success')
-        return redirect(url_for('qb_export.index'))
-
     income_account = (org.settings or {}).get('qb_income_account') or 'Sales'
 
     if fmt == 'iif':
@@ -225,6 +247,6 @@ def export_parts():
         buffer = qb_csv_export.parts_csv(parts, income_account)
         mimetype, ext = 'text/csv', 'csv'
 
-    _set_awaiting_confirmation(org, 'parts', True)
+    _save_last_batch(org, 'parts', [p.id for p in parts])
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"parts-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
