@@ -137,6 +137,31 @@ def new():
     return render_template('equipment/form.html', unit=unit, customer=customer, types=TYPES, is_new=True)
 
 
+@equipment_bp.route('/<int:unit_id>/quick-edit', methods=['POST'])
+@login_required
+def quick_edit(unit_id):
+    """A lightweight edit (manufacturer/model/serial/type/hours only), for
+    a small modal embedded elsewhere (e.g. the service ticket detail page)
+    rather than navigating to the full equipment page and losing that
+    page's context. Redirects back to wherever it was opened from
+    (the 'next' field) instead of always landing on equipment.edit."""
+    org_id = g.current_org_id
+    unit = Unit.query.filter_by(id=unit_id, organization_id=org_id).first_or_404()
+    err = _apply_form(unit, org_id)
+    if err:
+        flash(err, 'danger')
+    else:
+        db.session.commit()
+        flash('Equipment updated.', 'success')
+    # Only ever redirect back to a relative path on this same app - never an
+    # absolute/external URL (open-redirect guard), even though this value is
+    # always server-rendered under normal use (a hidden field set from url_for).
+    next_url = request.form.get('next', '').strip()
+    if not next_url.startswith('/') or next_url.startswith('//'):
+        next_url = url_for('equipment.index')
+    return redirect(next_url)
+
+
 @equipment_bp.route('/<int:unit_id>', methods=['GET', 'POST'])
 @login_required
 def edit(unit_id):
