@@ -7,9 +7,14 @@
         exports whatever's not yet exported, up to the batch size below; use the date range to re-export a
         specific period instead.</p>
 
-    {% macro export_card(title, icon, route, pending, date_field_label, extra_note=None) %}
-    <div class="card shadow-sm mb-4">
-        <div class="card-header bg-transparent fw-bold py-3"><i class="bi {{ icon }} me-2"></i>{{ title }}</div>
+    {% macro export_card(title, icon, route, pending, date_field_label, awaiting=False, extra_note=None) %}
+    <div class="card shadow-sm mb-4 {% if awaiting %}border-warning border-2{% endif %}">
+        <div class="card-header py-3 d-flex justify-content-between align-items-center {% if awaiting %}bg-warning-subtle{% else %}bg-transparent{% endif %}">
+            <span class="fw-bold"><i class="bi {{ icon }} me-2"></i>{{ title }}</span>
+            {% if awaiting %}
+            <span class="badge text-bg-warning"><i class="bi bi-hourglass-split me-1"></i>Downloaded - go confirm in QuickBooks, then mark exported</span>
+            {% endif %}
+        </div>
         <div class="card-body">
             <p class="mb-3"><strong>{{ pending }}</strong> not yet exported.</p>
             {% if extra_note %}<div class="alert alert-light border small">{{ extra_note|safe }}</div>{% endif %}
@@ -53,9 +58,9 @@
     </div>
     {% endmacro %}
 
-    {{ export_card('Invoices', 'bi-receipt', 'qb_export.export_invoices', pending_invoices, 'Invoice date') }}
-    {{ export_card('Customers', 'bi-people', 'qb_export.export_customers', pending_customers, 'Added') }}
-    {{ export_card('Parts', 'bi-box-seam', 'qb_export.export_parts', pending_parts, 'Updated',
+    {{ export_card('Invoices', 'bi-receipt', 'qb_export.export_invoices', pending_invoices, 'Invoice date', awaiting_invoices) }}
+    {{ export_card('Customers', 'bi-people', 'qb_export.export_customers', pending_customers, 'Added', awaiting_customers) }}
+    {{ export_card('Parts', 'bi-box-seam', 'qb_export.export_parts', pending_parts, 'Updated', awaiting_parts,
         extra_note="Only includes parts that have actually been invoiced at least once - not your whole
         catalog. QuickBooks Desktop (Pro/Premier editions) hard-caps its combined Item list at <strong>14,500
         entries total</strong> - importing an entire manufacturer/vendor parts catalog as individual items

@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from flask import render_template, request, redirect, url_for, flash, g, send_file
 from flask_login import login_required
+from sqlalchemy.orm.attributes import flag_modified
 
 from . import qb_export_bp
 from app.core.extensions import db
@@ -13,12 +14,16 @@ from app.core import qb_csv_export, qb_iif_export
 @login_required
 def index():
     org = g.current_org
+    awaiting = (org.settings or {}).get('qb_awaiting_confirmation', {})
     return render_template(
         'qb_export/index.html',
         pending_invoices=Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None)
             .filter(Invoice.status != 'void').count(),
         pending_customers=Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count(),
         pending_parts=_invoiced_parts_query(org.id).filter(PartInventory.qb_exported_at.is_(None)).count(),
+        awaiting_invoices=bool(awaiting.get('invoices')),
+        awaiting_customers=bool(awaiting.get('customers')),
+        awaiting_parts=bool(awaiting.get('parts')),
     )
 
 
@@ -81,6 +86,21 @@ def _mark_exported(records, now):
     db.session.commit()
 
 
+def _set_awaiting_confirmation(org, kind, value):
+    """Drives the card's "waiting on you" highlight - flips on the moment
+    a batch is downloaded (so it's visually obvious there's an import to
+    go finish/confirm) and clears the moment that same batch is marked
+    exported. Stored on the org, not in the session, so it survives a
+    page reload or coming back in a new tab later - exactly the gap
+    between downloading a file and going to actually test-import it."""
+    settings = org.settings or {}
+    awaiting = settings.setdefault('qb_awaiting_confirmation', {})
+    awaiting[kind] = value
+    org.settings = settings
+    flag_modified(org, 'settings')
+    db.session.commit()
+
+
 def _invoiced_parts_query(org_id):
     """Only parts that have actually been sold at least once - not the
     whole reference catalog. Confirmed the hard way: QuickBooks Pro/
@@ -120,6 +140,7 @@ def export_invoices():
 
     if _mark_only():
         _mark_exported(invoices, datetime.utcnow())
+        _set_awaiting_confirmation(org, 'invoices', False)
         flash(f'Marked {len(invoices)} invoice(s) as exported.', 'success')
         return redirect(url_for('qb_export.index'))
 
@@ -134,6 +155,7 @@ def export_invoices():
         buffer = qb_csv_export.invoices_csv(invoices)
         mimetype, ext = 'text/csv', 'csv'
 
+    _set_awaiting_confirmation(org, 'invoices', True)
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"invoices-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -156,6 +178,7 @@ def export_customers():
 
     if _mark_only():
         _mark_exported(customers, datetime.utcnow())
+        _set_awaiting_confirmation(org, 'customers', False)
         flash(f'Marked {len(customers)} customer(s) as exported.', 'success')
         return redirect(url_for('qb_export.index'))
 
@@ -166,6 +189,7 @@ def export_customers():
         buffer = qb_csv_export.customers_csv(customers)
         mimetype, ext = 'text/csv', 'csv'
 
+    _set_awaiting_confirmation(org, 'customers', True)
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"customers-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
@@ -188,6 +212,7 @@ def export_parts():
 
     if _mark_only():
         _mark_exported(parts, datetime.utcnow())
+        _set_awaiting_confirmation(org, 'parts', False)
         flash(f'Marked {len(parts)} part(s) as exported.', 'success')
         return redirect(url_for('qb_export.index'))
 
@@ -200,5 +225,6 @@ def export_parts():
         buffer = qb_csv_export.parts_csv(parts, income_account)
         mimetype, ext = 'text/csv', 'csv'
 
+    _set_awaiting_confirmation(org, 'parts', True)
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
                       download_name=f"parts-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
