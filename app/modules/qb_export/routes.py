@@ -63,25 +63,19 @@ def _apply_limit(query):
     return query.limit(max(1, n))
 
 
-def _confirmed_exported():
-    """Marking a record 'exported' is a real claim that it actually made
-    it into QuickBooks - but there's no live round-trip here to confirm
-    that; a download is just a file, and the import into QuickBooks is a
-    separate, disconnected step the dealer does by hand. So this
-    defaults to NOT marking anything exported unless explicitly told to
-    (checkbox checked) - a failed QuickBooks import (wrong batch size,
-    wrong account name, anything) must not silently remove records from
-    the real 'not yet exported' backlog. Confirmed the hard way: an
-    earlier version of this page marked-on-download unconditionally, and
-    two failed 10k-record import attempts still silently consumed 20k+
-    real parts from the backlog before either one had actually landed in
-    QuickBooks."""
-    return request.form.get('confirm_exported') == '1'
+def _mark_only():
+    """Which button was clicked - 'Download' (generate a file, never mark
+    anything exported) or 'Mark as Exported' (no file, just marks the
+    same selection exported). Keeping these as two distinct buttons - not
+    one checkbox you had to decide on before trying anything - since
+    "did this actually work in QuickBooks" is only knowable after you've
+    tried the import, not at download time. A download is just a file;
+    only a dealer who has actually gone and confirmed the import worked
+    should ever cause records to drop off the 'not yet exported' list."""
+    return request.form.get('action') == 'mark_exported'
 
 
 def _mark_exported(records, now):
-    if not _confirmed_exported():
-        return
     for r in records:
         r.qb_exported_at = now
     db.session.commit()
@@ -124,6 +118,11 @@ def export_invoices():
         flash('No invoices to export.', 'warning')
         return redirect(url_for('qb_export.index'))
 
+    if _mark_only():
+        _mark_exported(invoices, datetime.utcnow())
+        flash(f'Marked {len(invoices)} invoice(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
+
     settings = org.settings or {}
     income_account = settings.get('qb_income_account') or 'Sales'
     ar_account = settings.get('qb_ar_account') or 'Accounts Receivable'
@@ -135,16 +134,8 @@ def export_invoices():
         buffer = qb_csv_export.invoices_csv(invoices)
         mimetype, ext = 'text/csv', 'csv'
 
-    now = datetime.utcnow()
-    _mark_exported(invoices, now)
-
-    remaining = Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None).filter(Invoice.status != 'void').count()
-    msg = f'Exported {len(invoices)} invoice(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
-    if remaining:
-        msg += f' {remaining} still pending - download again to continue.'
-    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
-                      download_name=f"invoices-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
+                      download_name=f"invoices-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
 
 @qb_export_bp.route('/customers', methods=['POST'])
@@ -163,6 +154,11 @@ def export_customers():
         flash('No customers to export.', 'warning')
         return redirect(url_for('qb_export.index'))
 
+    if _mark_only():
+        _mark_exported(customers, datetime.utcnow())
+        flash(f'Marked {len(customers)} customer(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
+
     if fmt == 'iif':
         buffer = qb_iif_export.customers_iif(customers)
         mimetype, ext = 'text/plain', 'iif'
@@ -170,16 +166,8 @@ def export_customers():
         buffer = qb_csv_export.customers_csv(customers)
         mimetype, ext = 'text/csv', 'csv'
 
-    now = datetime.utcnow()
-    _mark_exported(customers, now)
-
-    remaining = Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
-    msg = f'Exported {len(customers)} customer(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
-    if remaining:
-        msg += f' {remaining} still pending - download again to continue.'
-    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
-                      download_name=f"customers-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
+                      download_name=f"customers-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
 
 
 @qb_export_bp.route('/parts', methods=['POST'])
@@ -198,6 +186,11 @@ def export_parts():
         flash('No parts to export.', 'warning')
         return redirect(url_for('qb_export.index'))
 
+    if _mark_only():
+        _mark_exported(parts, datetime.utcnow())
+        flash(f'Marked {len(parts)} part(s) as exported.', 'success')
+        return redirect(url_for('qb_export.index'))
+
     income_account = (org.settings or {}).get('qb_income_account') or 'Sales'
 
     if fmt == 'iif':
@@ -207,13 +200,5 @@ def export_parts():
         buffer = qb_csv_export.parts_csv(parts, income_account)
         mimetype, ext = 'text/csv', 'csv'
 
-    now = datetime.utcnow()
-    _mark_exported(parts, now)
-
-    remaining = _invoiced_parts_query(org.id).filter(PartInventory.qb_exported_at.is_(None)).count()
-    msg = f'Exported {len(parts)} part(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
-    if remaining:
-        msg += f' {remaining} still pending - download again to continue.'
-    flash(msg, 'success')
     return send_file(buffer, mimetype=mimetype, as_attachment=True,
-                      download_name=f"parts-{now.strftime('%Y%m%d-%H%M%S')}.{ext}")
+                      download_name=f"parts-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.{ext}")
