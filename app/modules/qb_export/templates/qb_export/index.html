@@ -33,17 +33,20 @@
                 </div>
                 <div class="col-12">
                     <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="test_mode" value="1" id="testMode-{{ route }}">
-                        <label class="form-check-label small" for="testMode-{{ route }}">Test mode - don't mark these as exported (safe to re-run while trying imports out)</label>
+                        <input class="form-check-input" type="checkbox" name="confirm_exported" value="1" id="confirmExported-{{ route }}">
+                        <label class="form-check-label small" for="confirmExported-{{ route }}">I already imported this exact batch into QuickBooks and confirmed it worked - mark it exported now</label>
                     </div>
                 </div>
             </form>
             <div class="form-text mt-2">
-                Exports at most "Batch size" records at a time (1,000 by default) - if there's a bigger backlog,
-                download again to work through the rest in the same safe chunks. QuickBooks Desktop can fail
-                with "Not enough disk space or too many records exist" on a batch that's too big - despite the
-                wording, that's really about record count, not disk space, and a smaller batch size here fixes
-                it. Lower it further (even down to a handful) while you're first testing an import.
+                <strong>Downloading never marks anything exported by itself</strong> - a download is just a
+                file; only you know whether the QuickBooks import actually succeeded. Leave the box above
+                unchecked, download, and try the import. Once you've confirmed it worked, come back and submit
+                this same form again (same dates/batch size) with the box checked to mark that batch exported -
+                only then does it stop showing up in future exports. Exports at most "Batch size" records at a
+                time (1,000 by default); QuickBooks Desktop can fail with "Not enough disk space or too many
+                records exist" on a batch that's too big - despite the wording, that's really about record
+                count, not disk space, and a smaller batch size here fixes it.
             </div>
         </div>
     </div>

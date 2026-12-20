@@ -63,15 +63,24 @@ def _apply_limit(query):
     return query.limit(max(1, n))
 
 
-def _test_mode():
-    return request.form.get('test_mode') == '1'
+def _confirmed_exported():
+    """Marking a record 'exported' is a real claim that it actually made
+    it into QuickBooks - but there's no live round-trip here to confirm
+    that; a download is just a file, and the import into QuickBooks is a
+    separate, disconnected step the dealer does by hand. So this
+    defaults to NOT marking anything exported unless explicitly told to
+    (checkbox checked) - a failed QuickBooks import (wrong batch size,
+    wrong account name, anything) must not silently remove records from
+    the real 'not yet exported' backlog. Confirmed the hard way: an
+    earlier version of this page marked-on-download unconditionally, and
+    two failed 10k-record import attempts still silently consumed 20k+
+    real parts from the backlog before either one had actually landed in
+    QuickBooks."""
+    return request.form.get('confirm_exported') == '1'
 
 
 def _mark_exported(records, now):
-    """Skipped entirely in test mode, so trying the export/import process
-    out doesn't consume records from the real 'not yet exported' batch -
-    repeat the same test export as many times as needed."""
-    if _test_mode():
+    if not _confirmed_exported():
         return
     for r in records:
         r.qb_exported_at = now
@@ -109,7 +118,7 @@ def export_invoices():
     _mark_exported(invoices, now)
 
     remaining = Invoice.query.filter_by(organization_id=org.id, qb_exported_at=None).filter(Invoice.status != 'void').count()
-    msg = f'Exported {len(invoices)} invoice(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    msg = f'Exported {len(invoices)} invoice(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
     if remaining:
         msg += f' {remaining} still pending - download again to continue.'
     flash(msg, 'success')
@@ -144,7 +153,7 @@ def export_customers():
     _mark_exported(customers, now)
 
     remaining = Customer.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
-    msg = f'Exported {len(customers)} customer(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    msg = f'Exported {len(customers)} customer(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
     if remaining:
         msg += f' {remaining} still pending - download again to continue.'
     flash(msg, 'success')
@@ -181,7 +190,7 @@ def export_parts():
     _mark_exported(parts, now)
 
     remaining = PartInventory.query.filter_by(organization_id=org.id, qb_exported_at=None).count()
-    msg = f'Exported {len(parts)} part(s){" (test mode - not marked exported)" if _test_mode() else ""}.'
+    msg = f'Exported {len(parts)} part(s){"" if _confirmed_exported() else " (not marked exported - check the confirm box once you verify the QuickBooks import worked)"}.'
     if remaining:
         msg += f' {remaining} still pending - download again to continue.'
     flash(msg, 'success')
