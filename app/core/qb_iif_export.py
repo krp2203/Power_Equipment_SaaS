@@ -96,10 +96,16 @@ def parts_iif(parts, *, income_account):
     for p in parts:
         sales_price = _money(p.extended_price if p.extended_price is not None else (p.retail_price or 0))
         lines.append(_row('INVITEM', [
-            # Deliberately SERV (service), not STOCK (inventory part) - see
+            # Deliberately PART (Non-inventory Part), not INVENTORY - see
             # qb_csv_export.parts_csv for the same "don't double-track
-            # quantity" reasoning.
-            p.part_number, 'SERV', p.description or '', sales_price, _money(p.dealer_cost), income_account,
+            # quantity" reasoning. Confirmed against a real QuickBooks
+            # Desktop export of hand-created test items: INVITEMTYPE is
+            # 'PART' for Non-inventory Part, 'INVENTORY' for Inventory
+            # Part (which also needs ASSETACCNT/COGSACCNT, not just
+            # ACCNT) - this exact IIF import kit gates both out of its
+            # public docs, so this was verified the same way, not found
+            # in any doc.
+            p.part_number, 'PART', p.description or '', sales_price, _money(p.dealer_cost), income_account,
         ]))
     return _to_buffer(lines)
 
